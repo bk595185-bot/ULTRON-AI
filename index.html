@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#08090d">
+  <title>ULTRON</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="app">
+    <header class="topbar">
+      <div class="brand"><span class="brand-dot"></span><div><b>ULTRON</b><small>PERSONAL AI SYSTEM</small></div></div>
+      <button id="settingsBtn" class="icon-btn" aria-label="Settings">⚙</button>
+    </header>
+
+    <section class="hero">
+      <div class="orb-wrap">
+        <div class="ring ring-a"></div><div class="ring ring-b"></div>
+        <div class="orb"><div class="eye"></div><div class="eye"></div><div class="mouth"></div></div>
+      </div>
+      <div class="status"><span class="pulse"></span><span id="statusText">SYSTEM ONLINE</span></div>
+      <h1>HOW CAN I <em>HELP</em> YOU?</h1>
+      <p class="sub">Your personal intelligence interface</p>
+    </section>
+
+    <section class="chat-panel">
+      <div class="panel-head"><span>◈ CONVERSATION</span><button id="clearBtn">CLEAR</button></div>
+      <div id="chat" class="chat">
+        <div class="message bot"><span class="tag">ULTRON</span><p>Systems online. Namaste! Main ULTRON hoon. Aap kya karna chahenge?</p></div>
+      </div>
+      <div id="imagePreview" class="image-preview"></div>
+      <div class="composer">
+        <button id="imageBtn" class="round-btn" title="Add image">＋</button>
+        <input id="messageInput" type="text" placeholder="Message ULTRON..." autocomplete="off">
+        <button id="micBtn" class="round-btn" title="Voice input">🎙</button>
+        <button id="sendBtn" class="send-btn" title="Send">➤</button>
+        <input id="imageInput" type="file" accept="image/*" hidden>
+      </div>
+      <div class="hint">HINDI + ENGLISH · VOICE · VISION</div>
+    </section>
+
+    <section class="quick-actions">
+      <button class="quick" data-prompt="Aaj ke liye ek useful plan suggest karo."><span>✦</span> DAILY PLAN</button>
+      <button class="quick" data-prompt="Explain something interesting to me in Hinglish."><span>⌁</span> LEARN</button>
+      <button class="quick" data-prompt="Give me a short system status summary."><span>◉</span> STATUS</button>
+    </section>
+    <footer>ULTRON v1.0 <span>•</span> HUMAN-CONTROLLED AI</footer>
+  </main>
+
+  <dialog id="settingsDialog">
+    <form method="dialog" class="settings">
+      <div class="panel-head"><b>ULTRON SETTINGS</b><button class="close-btn">✕</button></div>
+      <label for="serverUrl">AI SERVER URL</label>
+      <input id="serverUrl" type="url" placeholder="https://your-server.example.com">
+      <p class="setting-note">AI replies ke liye apne secure backend ka URL enter karein. API key Android app mein nahi, server par hi rakhein.</p>
+      <label class="toggle"><input id="voiceReply" type="checkbox" checked> Speak replies aloud</label>
+      <button id="saveSettings" class="save-btn" value="save">SAVE SETTINGS</button>
+    </form>
+  </dialog>
+  <script src="app.js"></script>
+</body>
+</html>

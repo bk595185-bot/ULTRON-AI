@@ -1,0 +1,9 @@
+{
+  "appId": "com.ultron.assistant",
+  "appName": "ULTRON",
+  "webDir": "www",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "https"
+  }
+}

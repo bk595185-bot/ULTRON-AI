@@ -1,0 +1,19 @@
+{
+  "name": "ultron-android",
+  "version": "1.0.0",
+  "private": true,
+  "description": "ULTRON-inspired personal AI assistant for Android",
+  "scripts": {
+    "start": "node server/index.js",
+    "android:add": "npx cap add android",
+    "android:sync": "npx cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.2.1",
+    "@capacitor/core": "^6.2.1",
+    "express": "^4.21.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.2.1"
+  }
+}
