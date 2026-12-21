@@ -1,0 +1,67 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#08090d">
+<title>ULTRON AI</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#08090d;color:white;font-family:Arial;padding:20px}
+main{max-width:600px;margin:auto}
+h1{text-align:center;color:#ff303b;letter-spacing:5px}
+.orb{margin:30px auto;width:120px;height:120px;border:2px solid red;border-radius:50%;box-shadow:0 0 35px red;display:grid;place-items:center;color:red;font-size:28px}
+#chat{height:45vh;overflow:auto;background:#15151d;padding:15px;border-radius:12px}
+input{width:100%;padding:15px;margin-top:12px;background:#20202a;color:white;border:1px solid #ff303b;border-radius:8px}
+button{padding:13px;background:#c51d30;color:white;border:0;border-radius:8px;margin-top:10px}
+</style>
+</head>
+<body>
+<main>
+<h1>ULTRON</h1>
+<div class="orb">◉</div>
+<p style="text-align:center;color:#ff5360">SYSTEM ONLINE</p>
+<div id="chat">ULTRON: Namaste! Main ULTRON hoon. Kaise help karun?</div>
+<input id="msg" placeholder="Talk to ULTRON...">
+<button onclick="send()">SEND</button>
+<button onclick="listen()">🎙 VOICE</button>
+</main>
+<script>
+const chat=document.getElementById('chat');
+let history=[];
+async function send(){
+ const input=document.getElementById('msg');
+ const text=input.value.trim();
+ if(!text)return;
+ input.value='';
+ chat.innerHTML+=' <p>You: '+escapeHtml(text)+'</p>';
+ history.push({role:'user',content:text});
+ try{
+ const base=localStorage.getItem('ultron_server')||'';
+ if(!base)throw Error('AI server URL Settings mein configure nahi hai.');
+ const r=await fetch(base.replace(/\/+$/,'')+'/api/chat',{
+ method:'POST',headers:{'Content-Type':'application/json'},
+ body:JSON.stringify({messages:history.slice(-12)})
+ });
+ const d=await r.json();
+ if(!r.ok)throw Error(d.error||'Server error');
+ const answer=d.reply||'No response';
+ chat.innerHTML+='<p style="color:#ff5360">ULTRON: '+escapeHtml(answer)+'</p>';
+ history.push({role:'assistant',content:answer});
+ if('speechSynthesis'in window){
+ const u=new SpeechSynthesisUtterance(answer);u.lang='hi-IN';speechSynthesis.speak(u);
+ }
+ }catch(e){chat.innerHTML+='<p style="color:#ff5360">ULTRON: '+escapeHtml(e.message)+'</p>'}
+ chat.scrollTop=chat.scrollHeight;
+}
+function escapeHtml(s){return s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function listen(){
+ const S=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!S){alert('Voice recognition unavailable');return}
+ const r=new S();r.lang='hi-IN';r.onresult=e=>{document.getElementById('msg').value=e.results[0][0].transcript;send()};r.start();
+}
+document.getElementById('msg').addEventListener('keydown',e=>{if(e.key==='Enter')send()});
+</script>
+</body>
+</html>
