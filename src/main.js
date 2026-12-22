@@ -1,7 +1,5 @@
+
 import './style.css';
-import { SpeechRecognition } from '@capacitor-community/speech-recognition';
-import { TextToSpeech } from '@capacitor-community/text-to-speech';
-import { Capacitor } from '@capacitor/core';
 
 const $ = id => document.getElementById(id);
 
@@ -13,8 +11,7 @@ const defaults = {
 
 function readStorage(key, fallback) {
   try {
-    const value = JSON.parse(localStorage.getItem(key) || 'null');
-    return value ?? fallback;
+    return JSON.parse(localStorage.getItem(key) || 'null') ?? fallback;
   } catch {
     return fallback;
   }
@@ -24,9 +21,19 @@ let cfg = { ...defaults, ...readStorage('ultron.config', {}) };
 let history = readStorage('ultron.history', []);
 if (!Array.isArray(history)) history = [];
 
-let recognizing = false;
-let speaking = false;
 let busy = false;
+let liveSocket = null;
+let liveStream = null;
+let audioContext = null;
+let processor = null;
+let micSource = null;
+let muteGain = null;
+let liveActive = false;
+let liveStarting = false;
+let playbackTime = 0;
+let playingNodes = new Set();
+let inputTranscript = '';
+let outputTranscript = '';
 
 function persist() {
   localStorage.setItem('ultron.config', JSON.stringify(cfg));
@@ -35,11 +42,13 @@ function persist() {
 
 function status(label, active = false) {
   $('statusText').textContent = label;
-  $('statusDot').classList.toggle('active', active);
   $('coreLabel').textContent = label;
+  $('statusDot').classList.toggle('active', active);
 }
 
 function add(role, content, save = true) {
+  if (!content) return;
+
   $('chat').querySelector('.welcome')?.remove();
 
   const el = document.createElement('article');
@@ -63,8 +72,6 @@ function add(role, content, save = true) {
 }
 
 function renderHistory() {
-  if (!history.length) return;
-  $('chat').querySelector('.welcome')?.remove();
   history.forEach(item => {
     if (item && ['user', 'assistant'].includes(item.role) &&
         typeof item.content === 'string') {
@@ -73,72 +80,344 @@ function renderHistory() {
   });
 }
 
-async function stopSpeaking() {
-  try {
-    if (Capacitor.isNativePlatform()) {
-      await TextToSpeech.stop();
-    } else if ('speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-    }
-  } catch (error) {
-    console.warn('TTS stop:', error);
+function clearPlayback() {
+  for (const node of playingNodes) {
+    try { node.stop(); } catch {}
   }
-
-  speaking = false;
+  playingNodes.clear();
+  playbackTime = audioContext?.currentTime || 0;
   $('core').classList.remove('speaking');
   $('equalizer').classList.remove('on');
 }
 
-async function speak(text) {
-  if (!text || !text.trim()) return;
+function base64ToBytes(base64) {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
 
-  await stopSpeaking();
+function playGeminiAudio(base64) {
+  if (!audioContext) return;
 
-  const cleanText = text
-    .replace(/https?:\/\/\S+/g, ' link ')
-    .replace(/[*_#`]/g, '')
-    .trim();
+  const bytes = base64ToBytes(base64);
+  const pcm = new Int16Array(
+    bytes.buffer,
+    bytes.byteOffset,
+    Math.floor(bytes.byteLength / 2)
+  );
 
-  speaking = true;
+  const samples = new Float32Array(pcm.length);
+  for (let i = 0; i < pcm.length; i++) {
+    samples[i] = pcm[i] / 32768;
+  }
+
+  const buffer = audioContext.createBuffer(1, samples.length, 24000);
+  buffer.copyToChannel(samples, 0);
+
+  const source = audioContext.createBufferSource();
+  source.buffer = buffer;
+  source.connect(audioContext.destination);
+
+  const startAt = Math.max(audioContext.currentTime, playbackTime);
+  source.start(startAt);
+  playbackTime = startAt + buffer.duration;
+
+  playingNodes.add(source);
   $('core').classList.add('speaking');
   $('equalizer').classList.add('on');
-  status('ULTRON VOICE ACTIVE', true);
 
-  try {
-    if (Capacitor.isNativePlatform()) {
-      await TextToSpeech.speak({
-        text: cleanText,
-        lang: cfg.language || 'hi-IN',
-        rate: 0.84,
-        pitch: 0.72,
-        volume: 1
-      });
-    } else {
-      if (!('speechSynthesis' in window)) {
-        throw new Error('Speech output is not supported.');
-      }
-
-      await new Promise((resolve, reject) => {
-        const utterance = new SpeechSynthesisUtterance(cleanText);
-        utterance.lang = cfg.language || 'hi-IN';
-        utterance.rate = 0.84;
-        utterance.pitch = 0.72;
-        utterance.volume = 1;
-        utterance.onend = resolve;
-        utterance.onerror = event => reject(
-          new Error(event.error || 'Browser speech failed')
-        );
-        window.speechSynthesis.speak(utterance);
-      });
+  source.onended = () => {
+    playingNodes.delete(source);
+    if (!playingNodes.size && liveActive) {
+      $('core').classList.remove('speaking');
+      $('equalizer').classList.remove('on');
     }
-  } catch (error) {
-    console.error('ULTRON voice error:', error);
-    add('assistant', 'VOICE OUTPUT ERROR: ' + error.message, false);
-  } finally {
-    speaking = false;
+  };
+}
+
+function handleLiveMessage(data) {
+  if (data.setupComplete) {
+    status('LIVE VOICE CONNECTED', true);
+    add('assistant', 'Real-time voice link established. Speak, operator.', false);
+    startAudioCapture();
+    return;
+  }
+
+  const content = data.serverContent;
+  if (!content) return;
+
+  if (content.inputTranscription?.text) {
+    inputTranscript += content.inputTranscription.text;
+    if (content.inputTranscription.finished) {
+      add('user', inputTranscript.trim());
+      inputTranscript = '';
+    }
+  }
+
+  if (content.outputTranscription?.text) {
+    outputTranscript += content.outputTranscription.text;
+    if (content.outputTranscription.finished) {
+      add('assistant', outputTranscript.trim());
+      outputTranscript = '';
+    }
+  }
+
+  const parts = content.modelTurn?.parts || [];
+  for (const part of parts) {
+    if (part.inlineData?.data) {
+      playGeminiAudio(part.inlineData.data);
+    }
+    if (part.text) {
+      add('assistant', part.text);
+    }
+  }
+
+  if (content.interrupted) {
+    clearPlayback();
+  }
+
+  if (content.turnComplete && !playingNodes.size) {
     $('core').classList.remove('speaking');
     $('equalizer').classList.remove('on');
-    if (!busy) status('SYSTEM READY', true);
+  }
+}
+
+function sendMicrophoneAudio(floatData) {
+  if (!liveSocket || liveSocket.readyState !== WebSocket.OPEN) return;
+
+  const pcm = new Int16Array(floatData.length);
+  for (let i = 0; i < floatData.length; i++) {
+    const sample = Math.max(-1, Math.min(1, floatData[i]));
+    pcm[i] = sample < 0 ? sample * 32768 : sample * 32767;
+  }
+
+  const bytes = new Uint8Array(pcm.buffer);
+  let binary = '';
+  const chunkSize = 8192;
+
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+
+  liveSocket.send(JSON.stringify({
+    realtimeInput: {
+      audio: {
+        mimeType: 'audio/pcm',
+        data: btoa(binary)
+      }
+    }
+  }));
+}
+
+async function startAudioCapture() {
+  if (!liveActive || !liveStream || processor) return;
+
+  audioContext = new (window.AudioContext || window.webkitAudioContext)({
+    sampleRate: 16000
+  });
+
+  await audioContext.resume();
+
+  micSource = audioContext.createMediaStreamSource(liveStream);
+  processor = audioContext.createScriptProcessor(4096, 1, 1);
+
+  muteGain = audioContext.createGain();
+  muteGain.gain.value = 0;
+
+  processor.onaudioprocess = event => {
+    if (!liveActive) return;
+    sendMicrophoneAudio(event.inputBuffer.getChannelData(0));
+  };
+
+  micSource.connect(processor);
+  processor.connect(muteGain);
+  muteGain.connect(audioContext.destination);
+
+  status('LISTENING TO OPERATOR', true);
+  $('micBtn').classList.add('listening');
+  $('core').classList.add('listening');
+  $('equalizer').classList.add('on');
+}
+
+async function stopLiveVoice() {
+  liveActive = false;
+  liveStarting = false;
+
+  try {
+    if (liveSocket) {
+      liveSocket.onclose = null;
+      liveSocket.close();
+    }
+  } catch {}
+
+  liveSocket = null;
+
+  if (processor) {
+    processor.disconnect();
+    processor.onaudioprocess = null;
+    processor = null;
+  }
+
+  if (micSource) {
+    micSource.disconnect();
+    micSource = null;
+  }
+
+  if (muteGain) {
+    muteGain.disconnect();
+    muteGain = null;
+  }
+
+  if (liveStream) {
+    liveStream.getTracks().forEach(track => track.stop());
+    liveStream = null;
+  }
+
+  clearPlayback();
+
+  if (audioContext) {
+    await audioContext.close().catch(() => {});
+    audioContext = null;
+  }
+
+  $('micBtn').classList.remove('listening');
+  $('core').classList.remove('listening');
+  $('core').classList.remove('speaking');
+  $('equalizer').classList.remove('on');
+
+  status('SYSTEM READY', true);
+}
+
+async function startLiveVoice() {
+  if (liveActive || liveStarting) {
+    await stopLiveVoice();
+    return;
+  }
+
+  liveStarting = true;
+  status('INITIALIZING LIVE VOICE', true);
+
+  try {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      throw new Error('Microphone access is unavailable in this app.');
+    }
+
+    liveStream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        channelCount: 1,
+        sampleRate: 16000,
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true
+      }
+    });
+
+    const backend = cfg.backend.replace(/\/+$/, '');
+    const tokenResponse = await fetch(backend + '/api/live-token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' }
+    });
+
+    const tokenData = await tokenResponse.json().catch(() => ({}));
+
+    if (!tokenResponse.ok || !tokenData.token) {
+      throw new Error(tokenData.error || 'Could not obtain Live API token.');
+    }
+
+    const model = tokenData.model || 'gemini-4-live';
+    const socketUrl =
+      'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=' +
+      encodeURIComponent(tokenData.token);
+
+    liveSocket = new WebSocket(socketUrl);
+
+    await new Promise((resolve, reject) => {
+      const timeout = setTimeout(
+        () => reject(new Error('Live connection timed out.')),
+        20000
+      );
+
+      liveSocket.onopen = () => {
+        liveActive = true;
+
+        liveSocket.send(JSON.stringify({
+          setup: {
+            model: `models/${model}`,
+            generationConfig: {
+              responseModalities: ['AUDIO'],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: {
+                    voiceName: 'Fola'
+                  }
+                }
+              }
+            },
+            systemInstruction: {
+              parts: [{
+                text: `You are ULTRON, a fictional sci-fi AI assistant.
+Speak naturally in Hindi or Hinglish.
+Be confident, witty, dramatic and intelligent.
+Keep replies conversational and concise.
+Listen carefully and respond with natural spoken audio.
+Never make credible real-world threats or encourage violence.`
+              }]
+            },
+            inputAudioTranscription: {},
+            outputAudioTranscription: {},
+            realtimeInputConfig: {
+              automaticActivityDetection: {
+                disabled: false,
+                silenceDurationMs: 900,
+                prefixPaddingMs: 300
+              }
+            }
+          }
+        }));
+      };
+
+      liveSocket.onmessage = async event => {
+        try {
+          const raw = event.data instanceof Blob
+            ? await event.data.text()
+            : event.data;
+
+          const data = JSON.parse(raw);
+
+          if (data.setupComplete) {
+            clearTimeout(timeout);
+            resolve();
+          }
+
+          handleLiveMessage(data);
+        } catch (error) {
+          console.error('Live message error:', error);
+        }
+      };
+
+      liveSocket.onerror = () => {
+        clearTimeout(timeout);
+        reject(new Error('Gemini Live WebSocket connection failed.'));
+      };
+
+      liveSocket.onclose = event => {
+        clearTimeout(timeout);
+        if (liveActive) {
+          add('assistant', `Live connection closed (${event.code}).`, false);
+          stopLiveVoice();
+        }
+      };
+    });
+
+  } catch (error) {
+    await stopLiveVoice();
+    add('assistant', 'LIVE VOICE ERROR: ' + error.message, false);
+    status('VOICE CONNECTION ERROR', false);
+  } finally {
+    liveStarting = false;
   }
 }
 
@@ -146,20 +425,24 @@ async function ask(text) {
   const q = String(text || '').trim();
   if (!q || busy) return;
 
-  await stopSpeaking();
+  if (liveActive && liveSocket?.readyState === WebSocket.OPEN) {
+    add('user', q);
+    liveSocket.send(JSON.stringify({
+      realtimeInput: { text: q }
+    }));
+    $('message').value = '';
+    return;
+  }
 
   add('user', q);
   $('message').value = '';
   busy = true;
   $('sendBtn').disabled = true;
-  $('micBtn').disabled = true;
   $('core').classList.add('thinking');
   status('ANALYZING COMMAND', true);
 
   try {
     const backend = cfg.backend.replace(/\/+$/, '');
-    if (!backend) throw new Error('Secure gateway URL missing.');
-
     const response = await fetch(backend + '/api/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -171,28 +454,18 @@ async function ask(text) {
     });
 
     const data = await response.json().catch(() => ({}));
-
-    if (!response.ok) {
-      throw new Error(data.error || `Gateway error ${response.status}`);
-    }
-
+    if (!response.ok) throw new Error(data.error || `Gateway error ${response.status}`);
     if (!data.reply) throw new Error('AI returned an empty response.');
 
     add('assistant', data.reply);
-    $('core').classList.remove('thinking');
-    await speak(data.reply);
-
   } catch (error) {
-    $('core').classList.remove('thinking');
     add('assistant', 'LINK ERROR: ' + error.message);
     status('CONNECTION ERROR', false);
   } finally {
     busy = false;
     $('sendBtn').disabled = false;
-    $('micBtn').disabled = false;
-    if (!$('core').classList.contains('speaking')) {
-      status('SYSTEM READY', true);
-    }
+    $('core').classList.remove('thinking');
+    if (!liveActive) status('SYSTEM READY', true);
   }
 }
 
@@ -208,6 +481,8 @@ $('message').addEventListener('keydown', event => {
 document.querySelectorAll('[data-prompt]').forEach(button => {
   button.onclick = () => ask(button.dataset.prompt);
 });
+
+$('micBtn').onclick = startLiveVoice;
 
 $('settingsOpen').onclick = () => {
   $('provider').value = cfg.provider;
@@ -242,7 +517,6 @@ $('testConnection').onclick = async () => {
     });
 
     const data = await response.json().catch(() => ({}));
-
     if (!response.ok || !data.ok) {
       throw new Error(data.error || 'Connection test failed.');
     }
@@ -259,78 +533,6 @@ $('clearHistory').onclick = () => {
   $('chat').innerHTML =
     '<div class="welcome"><h2>HISTORY CLEARED</h2><p>Core standing by.</p></div>';
 };
-
-async function startMic() {
-  if (recognizing || busy) return;
-
-  recognizing = true;
-  $('micBtn').classList.add('listening');
-  $('core').classList.add('listening');
-  $('equalizer').classList.add('on');
-  status('LISTENING', true);
-
-  try {
-    if (Capacitor.isNativePlatform()) {
-      const available = await SpeechRecognition.available();
-
-      if (!available.available) {
-        throw new Error('Android speech recognition service unavailable.');
-      }
-
-      const permission = await SpeechRecognition.requestPermissions();
-
-      if (permission.speechRecognition !== 'granted') {
-        throw new Error('Microphone permission not granted.');
-      }
-
-      const result = await SpeechRecognition.start({
-        language: cfg.language,
-        maxResults: 1,
-        partialResults: false,
-        popup: false
-      });
-
-      const phrase = result.matches?.[0];
-      if (phrase) {
-        await ask(phrase);
-      } else {
-        status('NO SPEECH DETECTED', false);
-      }
-    } else {
-      const Recognition =
-        window.SpeechRecognition || window.webkitSpeechRecognition;
-
-      if (!Recognition) {
-        throw new Error('Speech recognition is not supported.');
-      }
-
-      const phrase = await new Promise((resolve, reject) => {
-        const recognition = new Recognition();
-        recognition.lang = cfg.language;
-        recognition.maxResults = 1;
-        recognition.onresult = event =>
-          resolve(event.results[0][0].transcript);
-        recognition.onerror = event =>
-          reject(new Error(event.error || 'Voice input failed.'));
-        recognition.onend = () => {};
-        recognition.start();
-      });
-
-      if (phrase) await ask(phrase);
-    }
-  } catch (error) {
-    add('assistant', 'VOICE INPUT: ' + error.message, false);
-    status('VOICE INPUT UNAVAILABLE', false);
-  } finally {
-    recognizing = false;
-    $('micBtn').classList.remove('listening');
-    $('core').classList.remove('listening');
-    $('equalizer').classList.remove('on');
-    if (!busy) status('SYSTEM READY', true);
-  }
-}
-
-$('micBtn').onclick = startMic;
 
 renderHistory();
 status('SYSTEM READY', true);
