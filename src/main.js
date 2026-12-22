@@ -803,6 +803,10 @@ $('saveSettings').onclick = () => {
 $('testConnection').onclick = async () => {
   const backend = $('backend').value.trim().replace(/\/+$/, '');
 
+  
+$('testConnection').onclick = async () => {
+  const backend = $('backend').value.trim().replace(/\/+$/, '');
+
   $('result').textContent = 'Testing secure AI gateway...';
 
   try {
@@ -813,4 +817,39 @@ $('testConnection').onclick = async () => {
         headers: {
           'Content-Type': 'application/json'
         },
-        bod
+        body: JSON.stringify({
+          provider: $('provider').value
+        })
+      }
+    );
+
+    const data = await response.json().catch(() => ({}));
+
+    if (!response.ok || !data.ok) {
+      throw new Error(
+        data.error || 'Connection test failed.'
+      );
+    }
+
+    $('result').textContent = '✓ ' + data.reply;
+
+  } catch (error) {
+    $('result').textContent =
+      'Connection failed: ' + error.message;
+  }
+};
+
+$('clearHistory').onclick = () => {
+  history = [];
+  persist();
+
+  $('chat').innerHTML =
+    '<div class="welcome"><h2>HISTORY CLEARED</h2><p>Core standing by.</p></div>';
+};
+
+renderHistory();
+status('SYSTEM READY', true);
+
+setInterval(() => {
+  $('clock').textContent = new Date().toLocaleTimeString();
+}, 1000);
