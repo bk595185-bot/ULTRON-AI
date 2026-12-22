@@ -1,0 +1,475 @@
+@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;500;600;700;800&family=Rajdhani:wght@400;500;600;700&display=swap');
+
+:root {
+  color-scheme: dark;
+  --red: #ff263e;
+  --glow: #ff102f;
+  --bg: #050609;
+  --panel: rgba(18, 10, 15, .88);
+  --text: #f5e9eb;
+  --muted: #987e85;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background:
+    radial-gradient(ellipse at 50% 25%, #351019 0%, transparent 45%),
+    radial-gradient(ellipse at bottom, #18070c, transparent 55%),
+    var(--bg);
+  color: var(--text);
+  font-family: 'Rajdhani', sans-serif;
+  overflow-x: hidden;
+}
+
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10;
+  opacity: .16;
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0px,
+    transparent 3px,
+    rgba(255, 30, 55, .15) 4px
+  );
+}
+
+button, input, select {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+.app {
+  width: min(100%, 700px);
+  margin: auto;
+  padding: 18px;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid rgba(255, 40, 65, .4);
+  padding: 12px 2px;
+}
+
+.brand {
+  font: 700 22px 'Orbitron', sans-serif;
+  letter-spacing: 4px;
+  color: var(--red);
+  text-shadow: 0 0 15px var(--glow);
+}
+
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.status {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+#statusDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #65535a;
+}
+
+#statusDot.active {
+  background: #ff3049;
+  box-shadow: 0 0 12px #ff3049;
+  animation: pulse 1s infinite;
+}
+
+#settingsOpen {
+  background: transparent;
+  border: 1px solid #6b2635;
+  color: #ff8796;
+  padding: 7px 11px;
+  border-radius: 8px;
+}
+
+.reactor-area {
+  min-height: 310px;
+  display: grid;
+  place-items: center;
+  position: relative;
+  overflow: hidden;
+}
+
+.reactor {
+  width: 245px;
+  height: 245px;
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+
+.ring {
+  position: absolute;
+  border: 1px solid rgba(255, 37, 65, .65);
+  border-radius: 50%;
+  box-shadow: 0 0 18px rgba(255, 20, 50, .18);
+}
+
+.ring.one {
+  inset: 0;
+  border-style: dashed;
+  animation: rotate 18s linear infinite;
+}
+
+.ring.two {
+  inset: 15px;
+  border-width: 2px;
+  border-top-color: transparent;
+  border-bottom-color: transparent;
+  animation: rotateBack 9s linear infinite;
+}
+
+.ring.three {
+  inset: 31px;
+  border-style: dotted;
+  animation: rotate 12s linear infinite;
+}
+
+.core {
+  width: 145px;
+  height: 145px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 50% 42%, #ff5268 0%, #8b1029 35%, #210710 70%);
+  border: 2px solid #ff5268;
+  box-shadow:
+    0 0 20px #ff173b,
+    0 0 55px rgba(255, 20, 50, .6),
+    inset 0 0 30px #ff203e;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  transition: .3s;
+}
+
+.eye-row {
+  display: flex;
+  gap: 22px;
+}
+
+.eye {
+  width: 27px;
+  height: 9px;
+  background: #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 12px #fff, 0 0 25px #ff203e;
+  animation: eyeGlow 2s infinite alternate;
+}
+
+.core-name {
+  font: 700 13px 'Orbitron', sans-serif;
+  letter-spacing: 3px;
+  color: white;
+  text-shadow: 0 0 10px red;
+}
+
+.core.thinking {
+  animation: think 1s infinite alternate;
+}
+
+.core.listening {
+  box-shadow: 0 0 25px #ff263e, 0 0 85px #ff102f;
+  animation: listen .7s infinite alternate;
+}
+
+.core.speaking {
+  animation: speak .25s infinite alternate;
+}
+
+#coreLabel {
+  position: absolute;
+  bottom: -42px;
+  font: 11px 'Orbitron', sans-serif;
+  color: #ff6579;
+  letter-spacing: 2px;
+  white-space: nowrap;
+}
+
+#equalizer {
+  height: 22px;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  justify-content: center;
+  opacity: .25;
+}
+
+#equalizer span {
+  width: 3px;
+  height: 6px;
+  background: var(--red);
+  border-radius: 5px;
+}
+
+#equalizer.on {
+  opacity: 1;
+}
+
+#equalizer.on span {
+  animation: equalize .5s infinite alternate;
+}
+
+#equalizer span:nth-child(2n) {
+  animation-delay: .2s;
+}
+
+#equalizer span:nth-child(3n) {
+  animation-delay: .35s;
+}
+
+.system-info {
+  text-align: center;
+  color: var(--muted);
+  font: 11px 'Orbitron', sans-serif;
+  letter-spacing: 2px;
+}
+
+.chat {
+  flex: 1;
+  min-height: 180px;
+  max-height: 340px;
+  overflow-y: auto;
+  padding: 14px;
+  border: 1px solid rgba(255, 45, 70, .28);
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: inset 0 0 25px rgba(255, 20, 40, .04);
+}
+
+.welcome {
+  text-align: center;
+  padding: 25px 8px;
+  color: var(--muted);
+}
+
+.welcome h2 {
+  font: 600 17px 'Orbitron', sans-serif;
+  color: #ff5269;
+  letter-spacing: 2px;
+}
+
+.message {
+  margin: 12px 0;
+  padding: 11px 13px;
+  border-radius: 9px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  animation: appear .25s ease-out;
+}
+
+.message small {
+  display: block;
+  font: 10px 'Orbitron', sans-serif;
+  letter-spacing: 2px;
+  margin-bottom: 5px;
+  color: #ff697d;
+}
+
+.message.user {
+  margin-left: 12%;
+  background: rgba(50, 25, 34, .75);
+  border-right: 2px solid #ff5269;
+}
+
+.message.assistant {
+  margin-right: 8%;
+  background: rgba(25, 12, 18, .9);
+  border-left: 2px solid var(--red);
+}
+
+.composer {
+  display: flex;
+  gap: 8px;
+}
+
+#message {
+  flex: 1;
+  min-width: 0;
+  padding: 14px;
+  color: white;
+  background: #120b10;
+  border: 1px solid #6d2535;
+  border-radius: 10px;
+  outline: none;
+}
+
+#message:focus {
+  border-color: var(--red);
+  box-shadow: 0 0 12px rgba(255, 30, 55, .2);
+}
+
+#sendBtn, #micBtn {
+  border: 1px solid #ff5269;
+  background: linear-gradient(135deg, #9e1029, #430713);
+  color: white;
+  border-radius: 10px;
+  padding: 0 17px;
+  box-shadow: 0 0 12px rgba(255, 20, 50, .2);
+}
+
+#micBtn.listening {
+  background: #ff173b;
+  animation: pulse .7s infinite;
+}
+
+#sendBtn:disabled {
+  opacity: .4;
+}
+
+.quick-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.quick-actions button {
+  flex: 1;
+  min-width: 90px;
+  padding: 9px;
+  background: #150b10;
+  color: #ff8998;
+  border: 1px solid #5b1d2c;
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+dialog {
+  width: min(90%, 430px);
+  color: white;
+  background: #10090e;
+  border: 1px solid #a32a40;
+  border-radius: 15px;
+  padding: 22px;
+  box-shadow: 0 0 45px rgba(255, 20, 50, .3);
+}
+
+dialog::backdrop {
+  background: rgba(0, 0, 0, .8);
+  backdrop-filter: blur(5px);
+}
+
+dialog h2 {
+  font: 600 18px 'Orbitron', sans-serif;
+  color: #ff5269;
+}
+
+dialog label {
+  display: block;
+  margin: 14px 0 5px;
+  color: #d7a4ae;
+}
+
+dialog input, dialog select {
+  width: 100%;
+  padding: 11px;
+  background: #1d1017;
+  color: white;
+  border: 1px solid #693044;
+  border-radius: 7px;
+}
+
+.dialog-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 18px;
+  flex-wrap: wrap;
+}
+
+.dialog-actions button {
+  flex: 1;
+  padding: 10px;
+  background: #571021;
+  color: white;
+  border: 1px solid #b52c48;
+  border-radius: 8px;
+}
+
+#result {
+  color: #ff8998;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+
+footer {
+  text-align: center;
+  color: #684c54;
+  font: 10px 'Orbitron', sans-serif;
+  letter-spacing: 2px;
+  padding: 10px;
+}
+
+@keyframes rotate {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes rotateBack {
+  to { transform: rotate(-360deg); }
+}
+
+@keyframes pulse {
+  50% { opacity: .45; }
+}
+
+@keyframes eyeGlow {
+  to { opacity: .45; box-shadow: 0 0 22px white; }
+}
+
+@keyframes think {
+  to { transform: scale(1.08); filter: brightness(1.5); }
+}
+
+@keyframes listen {
+  to { transform: scale(1.06); }
+}
+
+@keyframes speak {
+  to { transform: scale(1.04); }
+}
+
+@keyframes equalize {
+  to { height: 21px; }
+}
+
+@keyframes appear {
+  from { opacity: 0; transform: translateY(7px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (max-width: 420px) {
+  .app { padding: 12px; }
+  .brand { font-size: 18px; }
+  .reactor { transform: scale(.88); }
+  .reactor-area { min-height: 280px; }
+  #sendBtn, #micBtn { padding: 0 12px; }
+}
