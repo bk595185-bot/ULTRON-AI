@@ -1,3 +1,4 @@
+
 {
   "name": "ultron-ai",
   "version": "2.0.0",
@@ -13,6 +14,7 @@
     "@capacitor/android": "6.2.1",
     "@capacitor/core": "6.2.1",
     "@capacitor-community/speech-recognition": "6.0.0",
+    "@capacitor-community/text-to-speech": "4.1.1",
     "express": "^4.21.2",
     "cors": "^2.8.5"
   },
