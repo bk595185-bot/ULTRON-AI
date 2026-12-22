@@ -15,7 +15,7 @@
           <span id="statusDot"></span>
           <span id="statusText">INITIALIZING</span>
         </div>
-        <button id="settingsOpen">⚙</button>
+        <button id="settingsOpen" aria-label="Settings">⚙</button>
       </div>
     </header>
 
@@ -24,7 +24,6 @@
         <div class="ring one"></div>
         <div class="ring two"></div>
         <div class="ring three"></div>
-
         <div class="core" id="core">
           <div class="eye-row">
             <div class="eye"></div>
@@ -32,7 +31,6 @@
           </div>
           <div class="core-name">ULTRON</div>
         </div>
-
         <div id="coreLabel">SYSTEM READY</div>
       </div>
     </section>
@@ -75,6 +73,8 @@
     <label for="provider">AI PROVIDER</label>
     <select id="provider">
       <option value="gemini">Google Gemini</option>
+      <option value="openai">OpenAI</option>
+      <option value="claude">Anthropic Claude</option>
     </select>
 
     <label for="backend">SECURE GATEWAY URL</label>
