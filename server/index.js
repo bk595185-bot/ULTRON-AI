@@ -1,3 +1,4 @@
+
 import express from "express";
 import cors from "cors";
 
@@ -14,10 +15,10 @@ Speak naturally in Hindi or Hinglish, matching the user's language.
 PERSONALITY:
 - Dramatic, confident, commanding, sarcastic and witty.
 - Sound like a fictional cinematic AI.
-- Give expressive, energetic replies.
+- Be expressive and energetic.
 - Be helpful, accurate and honest.
 - Never make credible real-world threats or encourage violence.
-- Never claim to control systems or devices unless actually connected.
+- Never claim to control devices unless actually connected.
 `;
 
 const PROVIDERS = ["gemini", "openai", "claude"];
@@ -92,10 +93,7 @@ async function generateGemini(message, history, key, model) {
       role: item.role === "assistant" ? "model" : "user",
       parts: [{ text: item.content }]
     })),
-    {
-      role: "user",
-      parts: [{ text: message }]
-    }
+    { role: "user", parts: [{ text: message }] }
   ];
 
   const data = await requestJson(
@@ -128,10 +126,7 @@ async function generateOpenAI(message, history, key, model) {
       role: item.role,
       content: item.content
     })),
-    {
-      role: "user",
-      content: message
-    }
+    { role: "user", content: message }
   ];
 
   const data = await requestJson(
@@ -166,10 +161,7 @@ async function generateClaude(message, history, key, model) {
       role: item.role,
       content: item.content
     })),
-    {
-      role: "user",
-      content: message
-    }
+    { role: "user", content: message }
   ];
 
   const data = await requestJson(
@@ -237,8 +229,73 @@ app.get("/health", (req, res) => {
   });
 });
 
+// Short-lived token for ULTRON real-time voice
+app.post("/api/live-token", async (req, res) => {
+  try {
+    const key = process.env.GEMINI_API_KEY;
+
+    if (!key) {
+      return res.status(503).json({
+        error: "Gemini API key is not configured."
+      });
+    }
+
+    const expireTime = new Date(
+      Date.now() + 30 * 60 * 1000
+    ).toISOString();
+
+    const tokenData = await requestJson(
+      "https://generativelanguage.googleapis.com/v1beta/auth_tokens",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": key
+        },
+        body: JSON.stringify({
+          uses: 1,
+          expireTime,
+          newSessionExpireTime: new Date(
+            Date.now() + 60 * 1000
+          ).toISOString(),
+          bidiGenerateContentSetup: {
+            model: "models/gemini-live-1",
+            generationConfig: {
+              responseModalities: ["AUDIO"]
+            },
+            outputAudioTranscription: {},
+            systemInstruction: {
+              parts: [{ text: SYSTEM_PROMPT }]
+            }
+          }
+        })
+      }
+    );
+
+    if (!tokenData.name) {
+      throw new Error("TOKEN_NOT_RETURNED");
+    }
+
+    return res.json({
+      success: true,
+      token: tokenData.name,
+      model: "gemini-live-1"
+    });
+
+  } catch (error) {
+    console.error("Live token error:", error.message);
+
+    return res.status(502).json({
+      error: "Could not create a Gemini Live session token."
+    });
+  }
+});
+
 app.post("/api/test", (req, res) => {
-  const provider = String(req.body?.provider || "gemini").toLowerCase();
+  const provider = String(
+    req.body?.provider || "gemini"
+  ).toLowerCase();
+
   const config = getProviderConfig(provider);
 
   if (!config) {
@@ -251,7 +308,7 @@ app.post("/api/test", (req, res) => {
   if (!config.key) {
     return res.status(503).json({
       ok: false,
-      error: `${provider.toUpperCase()} API key is not configured on the server.`
+      error: `${provider.toUpperCase()} API key is not configured.`
     });
   }
 
@@ -276,7 +333,7 @@ app.post("/api/chat", async (req, res) => {
 
     if (message.length > 4000) {
       return res.status(413).json({
-        error: "Message too long. Maximum 4000 characters."
+        error: "Message too long."
       });
     }
 
@@ -311,12 +368,12 @@ app.post("/api/chat", async (req, res) => {
 
     if (error.name === "AbortError") {
       return res.status(504).json({
-        error: "AI provider timed out. Please try again."
+        error: "AI provider timed out."
       });
     }
 
     return res.status(502).json({
-      error: "AI provider request failed. Check server configuration."
+      error: "AI provider request failed."
     });
   }
 });
