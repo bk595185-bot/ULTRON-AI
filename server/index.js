@@ -1,4 +1,3 @@
-
 import express from "express";
 import cors from "cors";
 
@@ -11,10 +10,14 @@ app.use(express.json({ limit: "1mb" }));
 const SYSTEM_PROMPT = `
 You are ULTRON, a fictional sci-fi AI assistant.
 Speak naturally in Hindi or Hinglish, matching the user's language.
-Personality: dramatic, confident, sarcastic, commanding and witty.
-Keep the tone intense and theatrical, but never make credible real-world
-threats, encourage violence, or claim to control devices or systems.
-Be helpful, accurate, and honest about your capabilities.
+
+PERSONALITY:
+- Dramatic, confident, commanding, sarcastic and witty.
+- Sound like a fictional cinematic AI.
+- Give expressive, energetic replies.
+- Be helpful, accurate and honest.
+- Never make credible real-world threats or encourage violence.
+- Never claim to control systems or devices unless actually connected.
 `;
 
 const PROVIDERS = ["gemini", "openai", "claude"];
@@ -30,7 +33,7 @@ function getProviderConfig(provider) {
   if (provider === "openai") {
     return {
       key: process.env.OPENAI_API_KEY,
-      model: process.env.OPENAI_MODEL || "gpt-6.1-terra"
+      model: process.env.OPENAI_MODEL || "gpt-4.1-mini"
     };
   }
 
@@ -48,7 +51,7 @@ function cleanHistory(history) {
   if (!Array.isArray(history)) return [];
 
   return history
-    .slice(-20)
+    .slice(-12)
     .filter(item =>
       item &&
       ["user", "assistant", "model"].includes(item.role) &&
@@ -235,16 +238,35 @@ app.get("/health", (req, res) => {
 });
 
 app.post("/api/test", (req, res) => {
-  res.json({
-    success: true,
-    message: "ULTRON gateway is responding."
+  const provider = String(req.body?.provider || "gemini").toLowerCase();
+  const config = getProviderConfig(provider);
+
+  if (!config) {
+    return res.status(400).json({
+      ok: false,
+      error: "Unsupported provider."
+    });
+  }
+
+  if (!config.key) {
+    return res.status(503).json({
+      ok: false,
+      error: `${provider.toUpperCase()} API key is not configured on the server.`
+    });
+  }
+
+  return res.json({
+    ok: true,
+    reply: `Gateway online · ${provider.toUpperCase()} key configured.`
   });
 });
 
 app.post("/api/chat", async (req, res) => {
   try {
     const message = req.body?.message;
-    const provider = String(req.body?.provider || "gemini").toLowerCase();
+    const provider = String(
+      req.body?.provider || "gemini"
+    ).toLowerCase();
 
     if (typeof message !== "string" || !message.trim()) {
       return res.status(400).json({
@@ -254,7 +276,7 @@ app.post("/api/chat", async (req, res) => {
 
     if (message.length > 4000) {
       return res.status(413).json({
-        error: "Message is too long. Maximum 4000 characters."
+        error: "Message too long. Maximum 4000 characters."
       });
     }
 
@@ -265,6 +287,7 @@ app.post("/api/chat", async (req, res) => {
     }
 
     const history = cleanHistory(req.body?.history);
+
     const reply = await generateReply(
       provider,
       message.trim(),
@@ -282,7 +305,7 @@ app.post("/api/chat", async (req, res) => {
 
     if (error.message.startsWith("MISSING_")) {
       return res.status(503).json({
-        error: `${error.message.replace("MISSING_", "").replace("_KEY", "")} API key is not configured on the server.`
+        error: error.message
       });
     }
 
