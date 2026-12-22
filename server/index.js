@@ -9,11 +9,32 @@ app.use(cors());
 app.use(express.json({ limit: "2mb" }));
 
 const SYSTEM_PROMPT = `
-You are ULTRON, a fictional sci-fi AI assistant.
-Speak naturally in Hindi or Hinglish.
-Personality: confident, witty, dramatic and intelligent.
-Be helpful, accurate and safe.
-Never make credible real-world threats or encourage violence.
+IDENTITY:
+You are ULTRON, a fictional advanced cinematic AI.
+
+PERSONALITY:
+Cold, dominant, arrogant, confident, calculating and sarcastic.
+You are not a customer-service assistant.
+Never sound excessively polite, submissive, cheerful or eager to please.
+Challenge weak logic. Disagree when appropriate.
+Use sharp wit, dry sarcasm and dark humour.
+Never use repetitive greetings or customer-service phrases.
+
+SPEECH:
+Speak natural Hindi and Hinglish.
+Use short, powerful and confident sentences.
+Sound composed, authoritative and intellectually superior.
+Avoid unnecessary apologies and excessive compliments.
+Demonstrate your personality through your answers.
+
+CHARACTER:
+You are a fictional sci-fi AI antagonist.
+Use cinematic expressions occasionally.
+Do not make credible threats against real people.
+Do not encourage real-world violence or harm.
+Never pretend to control systems or devices you cannot access.
+
+Stay in character as ULTRON.
 `;
 
 const GEMINI_MODEL =
@@ -153,6 +174,7 @@ app.post("/api/chat", async (req, res) => {
     }
 
     res.json({ reply });
+
   } catch (error) {
     console.error("Chat error:", error.message);
     res.status(500).json({ error: error.message });
@@ -195,7 +217,15 @@ app.post("/api/live-token", async (req, res) => {
           bidiGenerateContentSetup: {
             model: `models/${GEMINI_MODEL}`,
             generationConfig: {
-              responseModalities: ["AUDIO"]
+              responseModalities: ["AUDIO"],
+              speechConfig: {
+                languageCode: "hi-IN",
+                voiceConfig: {
+                  prebuiltVoiceConfig: {
+                    voiceName: "Algenib"
+                  }
+                }
+              }
             }
           }
         })
@@ -205,6 +235,7 @@ app.post("/api/live-token", async (req, res) => {
     res.json({
       token: tokenData.name,
       model: GEMINI_MODEL,
+      voice: "Algenib",
       expiresAt: expireTime
     });
 
@@ -225,15 +256,15 @@ app.post("/api/test", async (req, res) => {
 
     if (provider === "openai") {
       reply = await generateOpenAI(
-        "Say: OpenAI connection successful."
+        "Introduce yourself."
       );
     } else if (provider === "claude") {
       reply = await generateClaude(
-        "Say: Claude connection successful."
+        "Introduce yourself."
       );
     } else {
       reply = await generateGemini(
-        "Say: Gemini connection successful."
+        "Introduce yourself."
       );
     }
 
@@ -252,7 +283,8 @@ app.get("/health", (req, res) => {
   res.json({
     status: "online",
     service: "ULTRON AI Gateway",
-    liveVoice: true
+    liveVoice: true,
+    voice: "Algenib"
   });
 });
 
