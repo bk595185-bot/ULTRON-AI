@@ -4,64 +4,139 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#08090d">
+<meta name="theme-color" content="#090b10">
 <title>ULTRON AI</title>
 <style>
 *{box-sizing:border-box}
-body{margin:0;background:#08090d;color:white;font-family:Arial;padding:20px}
-main{max-width:600px;margin:auto}
-h1{text-align:center;color:#ff303b;letter-spacing:5px}
-.orb{margin:30px auto;width:120px;height:120px;border:2px solid red;border-radius:50%;box-shadow:0 0 35px red;display:grid;place-items:center;color:red;font-size:28px}
-#chat{height:45vh;overflow:auto;background:#15151d;padding:15px;border-radius:12px}
-input{width:100%;padding:15px;margin-top:12px;background:#20202a;color:white;border:1px solid #ff303b;border-radius:8px}
-button{padding:13px;background:#c51d30;color:white;border:0;border-radius:8px;margin-top:10px}
+body{margin:0;background:#090b10;color:#fff;font-family:Arial,sans-serif}
+.app{max-width:700px;margin:auto;padding:18px;height:100dvh;display:flex;flex-direction:column}
+header{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #333;padding-bottom:15px}
+h1{color:#ff4050;letter-spacing:5px}
+button{background:#c92339;color:white;border:0;border-radius:9px;padding:12px;cursor:pointer}
+#settingsOpen{font-size:23px;background:#202632}
+.status{color:#55db9b;font-size:12px;margin:15px 0}
+#chat{flex:1;overflow:auto;background:#141923;border-radius:14px;padding:15px}
+.msg{padding:12px;margin:10px 0;border-radius:10px;white-space:pre-wrap;overflow-wrap:anywhere}
+.user{background:#57212b}
+.ai{background:#202b38}
+.composer{display:flex;gap:8px;margin-top:12px}
+input{min-width:0;flex:1;padding:14px;background:#202632;color:white;border:1px solid #444;border-radius:10px}
+#settings{display:none;position:fixed;inset:0;background:#101722;color:white;padding:22px;overflow:auto;z-index:5}
+#settings input,#settings select{display:block;width:100%;margin:9px 0 16px;padding:12px;background:#202632;color:white;border:1px solid #555;border-radius:8px}
+#settings button{margin:5px 0}
 </style>
 </head>
 <body>
-<main>
+<div class="app">
+<header>
 <h1>ULTRON</h1>
-<div class="orb">◉</div>
-<p style="text-align:center;color:#ff5360">SYSTEM ONLINE</p>
-<div id="chat">ULTRON: Namaste! Main ULTRON hoon. Kaise help karun?</div>
-<input id="msg" placeholder="Talk to ULTRON...">
-<button onclick="send()">SEND</button>
-<button onclick="listen()">🎙 VOICE</button>
-</main>
+<button id="settingsOpen">⚙</button>
+</header>
+<div class="status" id="status">● SYSTEM READY</div>
+<div id="chat">
+<div class="msg ai">ULTRON: Namaste! Main ULTRON hoon. Kaise help karun?</div>
+</div>
+<div class="composer">
+<input id="message" placeholder="Talk to ULTRON...">
+<button id="send">➤</button>
+<button id="mic">🎙</button>
+</div>
+</div>
+
+<div id="settings">
+<h2>ULTRON SETTINGS</h2>
+<label>AI Provider</label>
+<select id="provider">
+<option value="gemini">Google Gemini</option>
+<option value="openai">OpenAI</option>
+<option value="anthropic">Claude</option>
+</select>
+<label>Secure Backend URL</label>
+<input id="backend" placeholder="https://your-server.onrender.com">
+<button id="save">SAVE SETTINGS</button>
+<button id="test">TEST AI CONNECTION</button>
+<p id="result"></p>
+<button id="close">CLOSE</button>
+</div>
+
 <script>
-const chat=document.getElementById('chat');
+const $=id=>document.getElementById(id);
 let history=[];
-async function send(){
- const input=document.getElementById('msg');
- const text=input.value.trim();
- if(!text)return;
- input.value='';
- chat.innerHTML+=' <p>You: '+escapeHtml(text)+'</p>';
- history.push({role:'user',content:text});
- try{
- const base=localStorage.getItem('ultron_server')||'';
- if(!base)throw Error('AI server URL Settings mein configure nahi hai.');
- const r=await fetch(base.replace(/\/+$/,'')+'/api/chat',{
- method:'POST',headers:{'Content-Type':'application/json'},
- body:JSON.stringify({messages:history.slice(-12)})
- });
- const d=await r.json();
- if(!r.ok)throw Error(d.error||'Server error');
- const answer=d.reply||'No response';
- chat.innerHTML+='<p style="color:#ff5360">ULTRON: '+escapeHtml(answer)+'</p>';
- history.push({role:'assistant',content:answer});
- if('speechSynthesis'in window){
- const u=new SpeechSynthesisUtterance(answer);u.lang='hi-IN';speechSynthesis.speak(u);
- }
- }catch(e){chat.innerHTML+='<p style="color:#ff5360">ULTRON: '+escapeHtml(e.message)+'</p>'}
- chat.scrollTop=chat.scrollHeight;
+let config=JSON.parse(localStorage.getItem("ultron_config")||"{}");
+$("backend").value=config.backend||"";
+$("provider").value=config.provider||"gemini";
+
+$("settingsOpen").onclick=()=>$("settings").style.display="block";
+$("close").onclick=()=>$("settings").style.display="none";
+
+$("save").onclick=()=>{
+config={backend:$("backend").value.trim(),provider:$("provider").value};
+localStorage.setItem("ultron_config",JSON.stringify(config));
+$("result").textContent="Settings saved.";
+};
+
+function add(type,text){
+const el=document.createElement("div");
+el.className="msg "+type;
+el.textContent=(type==="user"?"YOU: ":"ULTRON: ")+text;
+$("chat").appendChild(el);
+$("chat").scrollTop=$("chat").scrollHeight;
 }
-function escapeHtml(s){return s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-function listen(){
- const S=window.SpeechRecognition||window.webkitSpeechRecognition;
- if(!S){alert('Voice recognition unavailable');return}
- const r=new S();r.lang='hi-IN';r.onresult=e=>{document.getElementById('msg').value=e.results[0][0].transcript;send()};r.start();
+
+async function ask(){
+const q=$("message").value.trim();
+if(!q)return;
+$("message").value="";
+add("user",q);
+history.push({role:"user",content:q});
+$("status").textContent="● THINKING...";
+try{
+if(!config.backend)throw Error("Settings mein backend URL save karo.");
+const response=await fetch(config.backend.replace(/\/+$/,"")+"/api/chat",{
+method:"POST",
+headers:{"Content-Type":"application/json"},
+body:JSON.stringify({provider:config.provider,messages:history.slice(-12),message:q})
+});
+const data=await response.json();
+if(!response.ok)throw Error(data.error||"Server error");
+const answer=data.reply||"No response received";
+add("ai",answer);
+history.push({role:"assistant",content:answer});
+$("status").textContent="● ONLINE";
+if("speechSynthesis"in window){
+const speech=new SpeechSynthesisUtterance(answer);
+speech.lang="hi-IN";
+speechSynthesis.speak(speech);
 }
-document.getElementById('msg').addEventListener('keydown',e=>{if(e.key==='Enter')send()});
+}catch(e){
+add("ai",e.message);
+$("status").textContent="● CONNECTION ISSUE";
+}
+}
+$("send").onclick=ask;
+$("message").onkeydown=e=>{if(e.key==="Enter")ask()};
+$("mic").onclick=()=>{
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+if(!SR){add("ai","Voice recognition unavailable.");return}
+const r=new SR();
+r.lang="hi-IN";
+r.onresult=e=>{$("message").value=e.results[0][0].transcript;ask()};
+r.start();
+};
+$("test").onclick=async()=>{
+const url=$("backend").value.trim().replace(/\/+$/,"");
+if(!url){$("result").textContent="Backend URL required.";return}
+$("result").textContent="Testing...";
+try{
+const r=await fetch(url+"/api/test",{
+method:"POST",
+headers:{"Content-Type":"application/json"},
+body:JSON.stringify({provider:$("provider").value})
+});
+const d=await r.json();
+$("result").textContent=r.ok?"Connection successful":"Failed: "+(d.error||r.status);
+}catch(e){$("result").textContent="Failed: "+e.message}
+};
 </script>
 </body>
 </html>
