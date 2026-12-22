@@ -1,19 +1,25 @@
 {
-  "name": "ultron-android",
+  "name": "ultron-hybrid-assistant",
   "version": "1.0.0",
   "private": true,
-  "description": "ULTRON-inspired personal AI assistant for Android",
+  "description": "ULTRON hybrid Android AI assistant",
   "scripts": {
-    "start": "node server/index.js",
-    "android:add": "npx cap add android",
-    "android:sync": "npx cap sync android"
+    "start": "vite --host 0.0.0.0",
+    "build": "vite build",
+    "server": "node server/index.js",
+    "cap:add": "npx cap add android",
+    "cap:sync": "npx cap sync android"
   },
   "dependencies": {
     "@capacitor/android": "^6.2.1",
     "@capacitor/core": "^6.2.1",
-    "express": "^4.21.2"
+    "express": "^4.21.2",
+    "helmet": "^8.0.0",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7"
   },
   "devDependencies": {
-    "@capacitor/cli": "^6.2.1"
+    "@capacitor/cli": "^6.2.1",
+    "vite": "^5.4.14"
   }
 }

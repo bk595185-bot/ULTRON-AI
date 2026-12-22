@@ -1,47 +1,54 @@
-# ULTRON Android
+# ULTRON — Hybrid Android AI Assistant
 
-ULTRON is a Hindi + English, Ultron-inspired personal assistant starter project. It includes a futuristic Android-ready interface, chat UI, speech input/output where supported, image upload, local date/time commands, and an optional secure AI backend.
+A single consolidated Android project inspired by OpenJarvis' local-first, pluggable architecture. It is an original Android implementation, not a direct port or a copy of OpenJarvis.
 
-## Important security note
-Do **not** put an AI provider API key in the Android app. The app calls your backend at `/api/chat`; the backend reads `OPENAI_API_KEY` from its environment.
+## Included
+- Capacitor Android shell and dark ULTRON interface.
+- Hindi/English chat UI, voice input where supported by Android WebView, and local chat history.
+- Local command fallback (identity, date/time, simple arithmetic).
+- Configurable local OpenAI-compatible model endpoint.
+- Optional online gateway supporting OpenAI, Google Gemini, Anthropic Claude, and compatible providers.
+- GitHub Actions workflow to build a debug APK.
+- Provider API keys kept on the server, not embedded in the app.
 
-## 1. Run the backend locally
-Requirements: Node.js 20+.
+## Important: what is and is not turnkey
+This repository is a complete starter implementation and build pipeline, but it does **not** contain AI model weights or a bundled Android inference runtime. Offline AI answers require a separately installed Android-compatible local inference runtime and model that exposes an OpenAI-compatible `/v1/chat/completions` endpoint. Configure its URL in Settings. Until then, offline mode supports local commands and saved history, not general-purpose LLM reasoning.
 
+The online gateway is optional and must be deployed by you or a trusted administrator. Add provider keys to `server/.env` on the server only. Never put API keys in the Android app or commit `.env`.
+
+Voice recognition depends on Android's installed speech services and WebView support. TTS can be added using Android's installed voices; the current build does not guarantee a metallic robotic voice.
+
+## Build Android APK (GitHub Actions)
+1. Upload this project to a GitHub repository.
+2. Open **Actions** → **ULTRON Android Build** → **Run workflow**.
+3. Wait for the workflow to finish successfully.
+4. Open the workflow run → **Artifacts** → download `ULTRON-debug-apk`.
+5. Extract the artifact and install `app-debug.apk` on your Android device.
+
+For a local development build:
 ```bash
 npm install
-cp .env.example .env
-```
-
-Set `OPENAI_API_KEY` in `.env`, then:
-
-```bash
-npm start
-```
-
-The server runs at `http://localhost:3000`. For an Android phone, `localhost` means the phone itself, not your computer. Deploy the `server` plus `www` app to a trusted HTTPS host, or use a secure tunnel for development. Add that HTTPS base URL in ULTRON Settings.
-
-## 2. Build Android project
-Requirements: Node.js 20+, Android Studio / Android SDK.
-
-```bash
-npm install
+npm run build
 npx cap add android
 npx cap sync android
-npx cap open android
+cd android
+./gradlew assembleDebug
 ```
 
-In Android Studio, build a debug APK using Build > Build Bundle(s) / APK(s) > Build APK(s).
+## Run the optional cloud gateway
+```bash
+npm install
+cp server/.env.example server/.env
+# Edit server/.env with your provider keys on a private server.
+node server/index.js
+```
+Set the public HTTPS gateway URL in the app's Settings.
 
-## 3. Build APK with GitHub Actions
-1. Create a GitHub repository and upload all project files.
-2. Open Actions and run **Android Build** (workflow_dispatch).
-3. Download the `ULTRON-debug-apk` artifact from the completed workflow.
-4. Install the APK on your Android phone.
+## Local model endpoint
+Set a local runtime endpoint in Settings, for example `http://127.0.0.1:8080/v1`, if your Android local runtime exposes the OpenAI-compatible API. Model weights are not included because their size and licensing vary.
 
-## Current capabilities and limits
-- Chat replies require a deployed backend and a valid server-side API key.
-- Voice recognition and speech synthesis depend on Android/WebView language services and permissions; availability can vary by device.
-- Image understanding is sent to the configured AI backend.
-- The app does not silently control the phone, read private data, or execute arbitrary commands. Future device actions must use Android-supported APIs and explicit permissions/confirmation.
-- Chat history is currently held in app memory for the current session; persistent encrypted memory can be added in a later version.
+## Privacy and safety
+- Chat history is stored locally in browser/app storage.
+- Clearing chat history removes the local stored conversation list.
+- Cloud requests are sent to the provider selected in Settings through your configured gateway.
+- Android permissions and device-level actions are not silently bypassed; this project does not implement unrestricted background control.
