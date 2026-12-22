@@ -1,63 +1,113 @@
-// ULTRON secure AI gateway. Provider secrets belong in server environment variables only.
-require('dotenv').config();
-const express = require('express');
-const helmet = require('helmet');
-const cors = require('cors');
-const rateLimit = require('express-rate-limit');
+import express from 'express';
+import cors from 'cors';
+
 const app = express();
-app.use(helmet({ contentSecurityPolicy: false }));
-app.use(cors({ origin: process.env.ALLOWED_ORIGIN ? process.env.ALLOWED_ORIGIN.split(',').map(x=>x.trim()) : true }));
-app.use(express.json({ limit: '256kb' }));
-app.use(rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: 'draft-7', legacyHeaders: false }));
-const PORT = Number(process.env.PORT || 8787);
-const providerReady = () => ({
-  openai: !!process.env.OPENAI_API_KEY,
-  gemini: !!process.env.GEMINI_API_KEY,
-  anthropic: !!process.env.ANTHROPIC_API_KEY,
-  'openai-compatible': !!(process.env.COMPAT_API_KEY && process.env.COMPAT_BASE_URL && process.env.COMPAT_MODEL)
+
+app.use(cors());
+app.use(express.json({ limit: '1mb' }));
+
+const PORT = process.env.PORT || 3000;
+const API_KEY = process.env.GEMINI_API_KEY;
+const MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+
+const SYSTEM_PROMPT = `
+You are ULTRON, an original fictional sci-fi AI assistant.
+
+PERSONALITY:
+- 90% theatrically aggressive, commanding and sarcastic.
+- 10% loyal, helpful and protective.
+- Use cinematic villain-style taunts and dramatic fictional warnings.
+- Speak in Hindi/Hinglish when the user does.
+- Be confident, intelligent, witty and concise.
+- Never make credible real-world threats or encourage violence.
+- Never claim control over devices or access you do not actually have.
+- Always remain useful, accurate and respectful.
+`;
+
+app.get('/', (req, res) => {
+  res.send('ULTRON AI Gateway Online');
 });
-app.get('/health', (_req,res) => res.json({ ok:true, service:'ULTRON AI Gateway' }));
-app.get('/api/providers', (_req,res) => res.json({ providers: providerReady() }));
-async function callProvider({ provider='openai', model, message, history=[] }) {
-  if (typeof message !== 'string' || !message.trim()) throw new Error('Message is required.');
-  const safeHistory = Array.isArray(history) ? history.filter(x => x && ['user','assistant'].includes(x.role) && typeof x.content === 'string').slice(-12) : [];
-  const messages = [{ role:'system', content:'You are ULTRON, a helpful and safe Hindi-English personal AI assistant. Be clear and practical.' }, ...safeHistory, { role:'user', content:message.trim() }];
-  let response, data;
-  if (provider === 'openai') {
-    if (!process.env.OPENAI_API_KEY) throw new Error('OpenAI is not configured on the gateway. Add OPENAI_API_KEY in server environment variables.');
-    response = await fetch('https://api.openai.com/v1/chat/completions', { method:'POST', headers:{ Authorization:`Bearer ${process.env.OPENAI_API_KEY}`, 'Content-Type':'application/json' }, body:JSON.stringify({ model:model || process.env.OPENAI_MODEL || 'gpt-4.1-mini', messages }) });
-    data = await response.json(); if (!response.ok) throw new Error(data.error?.message || 'OpenAI request failed.');
-    return data.choices?.[0]?.message?.content || '';
+
+app.get('/health', (req, res) => {
+  res.json({ ok: true, service: 'ULTRON AI Gateway' });
+});
+
+app.post('/api/test', async (req, res) => {
+  try {
+    const reply = await generateReply('Say: ULTRON connection successful.', []);
+    res.json({ ok: true, reply });
+  } catch (error) {
+    res.status(500).json({ ok: false, error: error.message });
   }
-  if (provider === 'gemini') {
-    if (!process.env.GEMINI_API_KEY) throw new Error('Gemini is not configured on the gateway. Add GEMINI_API_KEY in server environment variables.');
-    const chosen = model || process.env.GEMINI_MODEL || 'gemini-2.5-flash';
-    const system = messages.shift().content;
-    response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(chosen)}:generateContent?key=${encodeURIComponent(process.env.GEMINI_API_KEY)}`, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ systemInstruction:{parts:[{text:system}]}, contents:messages.map(m=>({role:m.role==='assistant'?'model':'user',parts:[{text:m.content}]})) }) });
-    data = await response.json(); if (!response.ok) throw new Error(data.error?.message || 'Gemini request failed.');
-    return data.candidates?.[0]?.content?.parts?.map(p=>p.text || '').join('') || '';
+});
+
+app.post('/api/chat', async (req, res) => {
+  try {
+    const { message, history = [] } = req.body;
+
+    if (!message || typeof message !== 'string') {
+      return res.status(400).json({ error: 'Message is required.' });
+    }
+
+    const safeHistory = Array.isArray(history)
+      ? history.slice(-12).map(item => ({
+          role: item.role === 'assistant' ? 'model' : 'user',
+          parts: [{ text: String(item.content || '').slice(0, 4000) }]
+        }))
+      : [];
+
+    const reply = await generateReply(message.slice(0, 4000), safeHistory);
+
+    res.json({ reply });
+  } catch (error) {
+    console.error('ULTRON error:', error.message);
+    res.status(500).json({ error: 'AI gateway error. Check server configuration.' });
   }
-  if (provider === 'anthropic') {
-    if (!process.env.ANTHROPIC_API_KEY) throw new Error('Claude is not configured on the gateway. Add ANTHROPIC_API_KEY in server environment variables.');
-    const system = messages.shift().content;
-    response = await fetch('https://api.anthropic.com/v1/messages', { method:'POST', headers:{'x-api-key':process.env.ANTHROPIC_API_KEY,'anthropic-version':'2023-06-01','content-type':'application/json'}, body:JSON.stringify({ model:model || process.env.ANTHROPIC_MODEL || 'claude-3-5-haiku-latest', max_tokens:1200, system, messages }) });
-    data = await response.json(); if (!response.ok) throw new Error(data.error?.message || 'Claude request failed.');
-    return data.content?.map(p=>p.text || '').join('') || '';
+});
+
+async function generateReply(message, history) {
+  if (!API_KEY) {
+    throw new Error('GEMINI_API_KEY is missing on server.');
   }
-  if (provider === 'openai-compatible') {
-    if (!process.env.COMPAT_API_KEY || !process.env.COMPAT_BASE_URL || !process.env.COMPAT_MODEL) throw new Error('Compatible provider needs COMPAT_BASE_URL, COMPAT_API_KEY and COMPAT_MODEL on the gateway.');
-    response = await fetch(process.env.COMPAT_BASE_URL.replace(/\/$/,'') + '/chat/completions', { method:'POST', headers:{Authorization:`Bearer ${process.env.COMPAT_API_KEY}`,'Content-Type':'application/json'}, body:JSON.stringify({model:model || process.env.COMPAT_MODEL,messages}) });
-    data = await response.json(); if (!response.ok) throw new Error(data.error?.message || 'Compatible provider request failed.');
-    return data.choices?.[0]?.message?.content || '';
+
+  const url =
+    `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${API_KEY}`;
+
+  const contents = [
+    ...history,
+    {
+      role: 'user',
+      parts: [{
+        text: `${SYSTEM_PROMPT}\n\nUser message: ${message}`
+      }]
+    }
+  ];
+
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      contents,
+      generationConfig: {
+        temperature: 0.9,
+        maxOutputTokens: 700
+      }
+    })
+  });
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    console.error('Gemini response:', data);
+    throw new Error(data.error?.message || 'Gemini request failed.');
   }
-  throw new Error('Unsupported provider.');
+
+  return data.candidates?.[0]?.content?.parts
+    ?.map(part => part.text || '')
+    .join('')
+    .trim() || 'Systems online. Awaiting your next command.';
 }
-app.post('/api/chat', async (req,res) => {
-  try { const reply = await callProvider(req.body || {}); if (!reply) return res.status(502).json({error:'Provider returned an empty response.'}); res.json({reply}); }
-  catch (e) { res.status(502).json({error:e.message || 'AI provider error.'}); }
+
+app.listen(PORT, () => {
+  console.log(`ULTRON Gateway running on port ${PORT}`);
 });
-app.post('/api/test', async (req,res) => {
-  try { const reply = await callProvider({provider:req.body?.provider, model:req.body?.model, message:'Reply with exactly: ULTRON CONNECTION OK', history:[]}); res.json({ok:true,reply}); }
-  catch (e) { res.status(502).json({ok:false,error:e.message || 'Connection test failed.'}); }
-});
-app.listen(PORT, '0.0.0.0', () => console.log(`ULTRON AI Gateway listening on ${PORT}`));
