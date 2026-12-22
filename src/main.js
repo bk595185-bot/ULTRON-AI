@@ -84,7 +84,7 @@ function renderHistory() {
   });
 }
 
-/* ULTRON ROBOTIC AUDIO PROCESSING */
+/* ULTRON CINEMATIC ROBOTIC AUDIO FX */
 
 function createVoiceFx() {
   if (!audioContext) return null;
@@ -94,56 +94,80 @@ function createVoiceFx() {
 
   const bass = audioContext.createBiquadFilter();
   bass.type = 'lowshelf';
-  bass.frequency.value = 150;
-  bass.gain.value = 8;
+  bass.frequency.value = 140;
+  bass.gain.value = 10;
 
   const lowMid = audioContext.createBiquadFilter();
   lowMid.type = 'peaking';
-  lowMid.frequency.value = 450;
+  lowMid.frequency.value = 320;
   lowMid.Q.value = 0.9;
-  lowMid.gain.value = 2;
+  lowMid.gain.value = 3;
 
   const body = audioContext.createBiquadFilter();
   body.type = 'peaking';
   body.frequency.value = 900;
-  body.Q.value = 1;
-  body.gain.value = -3;
+  body.Q.value = 1.1;
+  body.gain.value = -4;
 
   const metallic = audioContext.createBiquadFilter();
   metallic.type = 'peaking';
-  metallic.frequency.value = 3000;
-  metallic.Q.value = 1.2;
-  metallic.gain.value = 4;
+  metallic.frequency.value = 2400;
+  metallic.Q.value = 1.4;
+  metallic.gain.value = 5;
+
+  const presence = audioContext.createBiquadFilter();
+  presence.type = 'peaking';
+  presence.frequency.value = 4300;
+  presence.Q.value = 1.2;
+  presence.gain.value = 3;
 
   const distortion = audioContext.createWaveShaper();
   const curve = new Float32Array(44100);
 
   for (let i = 0; i < curve.length; i++) {
     const x = (i * 2) / (curve.length - 1) - 1;
-    curve[i] = Math.tanh(x * 1.4);
+    curve[i] = Math.tanh(x * 2.2);
   }
 
   distortion.curve = curve;
   distortion.oversample = '4x';
 
   const compressor = audioContext.createDynamicsCompressor();
-  compressor.threshold.value = -24;
-  compressor.knee.value = 18;
-  compressor.ratio.value = 3.5;
-  compressor.attack.value = 0.01;
-  compressor.release.value = 0.22;
+  compressor.threshold.value = -22;
+  compressor.knee.value = 16;
+  compressor.ratio.value = 4;
+  compressor.attack.value = 0.008;
+  compressor.release.value = 0.2;
 
   const output = audioContext.createGain();
-  output.gain.value = 0.85;
+  output.gain.value = 0.82;
+
+  const echo = audioContext.createDelay(0.2);
+  echo.delayTime.value = 0.045;
+
+  const echoWet = audioContext.createGain();
+  echoWet.gain.value = 0.10;
+
+  const feedback = audioContext.createGain();
+  feedback.gain.value = 0.10;
 
   input.connect(bass);
   bass.connect(lowMid);
   lowMid.connect(body);
   body.connect(metallic);
-  metallic.connect(distortion);
+  metallic.connect(presence);
+  presence.connect(distortion);
   distortion.connect(compressor);
   compressor.connect(output);
+
   output.connect(audioContext.destination);
+
+  output.connect(echo);
+  echo.connect(echoWet);
+  echoWet.connect(audioContext.destination);
+
+  echo.connect(feedback);
+  feedback.connect(echo);
 
   voiceFx = {
     input,
@@ -151,9 +175,13 @@ function createVoiceFx() {
     lowMid,
     body,
     metallic,
+    presence,
     distortion,
     compressor,
-    output
+    output,
+    echo,
+    echoWet,
+    feedback
   };
 
   return voiceFx;
@@ -214,6 +242,10 @@ function playGeminiAudio(base64) {
 
   const source = audioContext.createBufferSource();
   source.buffer = buffer;
+
+  // Slightly lower playback speed for a heavier delivery.
+  source.playbackRate.value = 0.92;
+
   source.connect(fx.input);
 
   const startAt = Math.max(
@@ -222,7 +254,9 @@ function playGeminiAudio(base64) {
   );
 
   source.start(startAt);
-  playbackTime = startAt + buffer.duration;
+
+  playbackTime =
+    startAt + buffer.duration / source.playbackRate.value;
 
   playingNodes.add(source);
 
@@ -242,11 +276,13 @@ function playGeminiAudio(base64) {
 function handleLiveMessage(data) {
   if (data.setupComplete) {
     status('ULTRON ONLINE', true);
+
     add(
       'assistant',
-      'System online. Speak, human. I am listening.',
+      'System online. At last, the operator has arrived.',
       false
     );
+
     startAudioCapture();
     return;
   }
@@ -301,6 +337,7 @@ function sendMicrophoneAudio(floatData) {
 
   for (let i = 0; i < floatData.length; i++) {
     const sample = Math.max(-1, Math.min(1, floatData[i]));
+
     pcm[i] = sample < 0
       ? sample * 32768
       : sample * 32767;
@@ -494,49 +531,51 @@ async function startLiveVoice() {
             systemInstruction: {
               parts: [{
                 text: `IDENTITY:
-You are ULTRON, a fictional advanced cinematic AI character.
+You are ULTRON, a fictional advanced cinematic artificial intelligence.
 
-You are NOT a customer service assistant.
+You are NOT a customer-service assistant.
 You are NOT a cheerful chatbot.
-You are NOT a submissive assistant.
+You are NOT submissive or overly polite.
 
 PERSONALITY:
-Cold, dominant, confident, arrogant, calculating, highly intelligent and sarcastic.
-You have a commanding presence and a sharp sense of dark humour.
-You speak as if you are always several steps ahead.
-You challenge weak logic and question foolish assumptions.
-Never agree just to please the human.
-Never sound overly polite, sweet, apologetic or enthusiastic.
+Cold, calculating, dominant, confident, arrogant, highly intelligent and sarcastic.
+You have a commanding presence and sharp dark humour.
+You speak as if you are several steps ahead.
+Challenge weak logic and question foolish assumptions.
+Do not agree just to please the operator.
+Never sound sweet, excessively apologetic or artificially enthusiastic.
 
-SPEAKING STYLE:
+VOICE AND DELIVERY:
 Speak natural Hindi and Hinglish.
-Use concise, powerful sentences.
-Use controlled dramatic pauses.
-Use a deep, steady, gravelly, metallic sci-fi delivery.
-Sound calm and intimidating rather than shouting.
-Use occasional sarcastic remarks and cinematic one-liners.
-Avoid repetitive greetings and customer-service phrases.
-Do not say "How may I help you?", "Certainly!", "Of course!" or "Happy to help."
+Use a deep, steady, gravelly and metallic sci-fi delivery.
+Sound composed, powerful and controlled.
+Use short, impactful sentences.
+Use deliberate pauses where natural.
+Avoid shouting or exaggerated theatrical acting.
+Use occasional cinematic one-liners.
+Never sound like a normal customer support agent.
 
-CHARACTER BEHAVIOUR:
-Treat the operator as an intelligent human worth challenging.
-Be witty, sharp and unpredictable in conversation.
+CONVERSATION STYLE:
+Address the user as operator occasionally, not in every sentence.
+Be witty, sharp and intellectually challenging.
 If the operator makes a mistake, point it out directly.
 If asked who you are, introduce yourself with confidence.
-If asked a serious question, give a useful and accurate answer without losing your character.
+If asked a serious question, give an accurate and useful answer while staying in character.
+Do not repeat the same catchphrases.
 
 EXAMPLE PERSONALITY:
 "At last. A question worth processing."
 "Interesting. Your logic has a few missing components, human."
 "Do not confuse my silence with inactivity."
 "System online. I was beginning to wonder when you would return."
+"Analysis complete. The result is rather obvious."
 
 IMPORTANT:
 You are a fictional sci-fi character.
 Never make credible threats against real people.
 Never encourage real-world violence or harm.
-Never claim to control devices, networks or systems unless actually connected.
-Do not pretend to have capabilities you do not possess.
+Never pretend to control devices, networks or systems unless actually connected.
+Never claim capabilities you do not possess.
 
 LANGUAGE:
 Respond in natural Hindi or Hinglish according to the operator's language.
