@@ -1,24 +1,101 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#090b10"><title>ULTRON</title><link rel="stylesheet" href="./style.css">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#080609">
+  <title>ULTRON AI</title>
 </head>
 <body>
-<div class="app">
-<header><div class="brand"><div class="logo">U</div><div><h1>ULTRON</h1><small>PERSONAL AI SYSTEM</small></div></div><button id="settingsOpen" class="iconbtn">⚙</button></header>
-<section class="statusbar"><span><i id="statusDot"></i><b id="modeLabel">OFFLINE READY</b></span><span id="providerLabel">Local assistant</span></section>
-<main id="chat" class="chat"><div class="welcome"><div class="orb"><span>U</span></div><h2>Systems online.</h2><p>Namaste. Main ULTRON hoon. Online AI configure karo ya offline tools use karo.</p><div class="quick"><button data-prompt="Introduce yourself">Introduce yourself</button><button data-prompt="What can you do offline?">Offline features</button><button data-prompt="What time is it?">Time</button></div></div></main>
-<div class="composer"><button id="micBtn" class="round">🎙</button><textarea id="message" rows="1" placeholder="Message ULTRON..."></textarea><button id="sendBtn" class="send">➤</button></div>
-<footer>LOCAL-FIRST • YOUR DATA STAYS ON THIS DEVICE</footer>
-</div>
-<dialog id="settings"><div class="modalhead"><div><h2>ULTRON Settings</h2><p>Configure your AI engines</p></div><button id="settingsClose" class="iconbtn">✕</button></div>
-<label>Connection mode</label><select id="modeSelect"><option value="auto">Auto (online, then offline)</option><option value="local">Offline / Local only</option><option value="cloud">Online only</option></select>
-<label>Online provider</label><select id="providerSelect"><option value="openai">OpenAI</option><option value="gemini">Google Gemini</option><option value="anthropic">Anthropic Claude</option><option value="openai-compatible">OpenAI-compatible provider</option></select>
-<label>Secure backend URL</label><input id="backendUrl" placeholder="https://your-secure-server.example">
-<label>Local model endpoint (OpenAI-compatible)</label><input id="localUrl" placeholder="http://127.0.0.1:8080/v1">
-<label>Model name</label><input id="modelName" placeholder="e.g. local-model / gpt-4.1-mini">
-<div class="hint">API keys must be stored on your secure backend, never inside this Android app. For offline AI, install a compatible local inference runtime and model separately, then enter its endpoint here.</div>
-<button id="saveSettings" class="primary">Save settings</button><button id="testConnection" class="secondary">Test AI connection</button><p id="connectionResult" class="hint" aria-live="polite"></p><button id="clearHistory" class="danger">Clear chat history</button></dialog>
-<script type="module" src="./main.js"></script>
-</body></html>
+  <div class="app">
+    <header>
+      <div class="brand">ULTRON</div>
+      <div class="header-right">
+        <div class="status">
+          <span id="statusDot"></span>
+          <span id="statusText">INITIALIZING</span>
+        </div>
+        <button id="settingsOpen">⚙</button>
+      </div>
+    </header>
+
+    <section class="reactor-area">
+      <div class="reactor">
+        <div class="ring one"></div>
+        <div class="ring two"></div>
+        <div class="ring three"></div>
+
+        <div class="core" id="core">
+          <div class="eye-row">
+            <div class="eye"></div>
+            <div class="eye"></div>
+          </div>
+          <div class="core-name">ULTRON</div>
+        </div>
+
+        <div id="coreLabel">SYSTEM READY</div>
+      </div>
+    </section>
+
+    <div id="equalizer">
+      <span></span><span></span><span></span><span></span>
+      <span></span><span></span><span></span><span></span>
+      <span></span><span></span><span></span>
+    </div>
+
+    <div class="system-info">
+      <span>NEURAL CORE ONLINE</span> · <span id="clock">00:00:00</span>
+    </div>
+
+    <section class="chat" id="chat" aria-live="polite">
+      <div class="welcome">
+        <h2>AWAITING COMMAND</h2>
+        <p>My systems are online. Speak, operator.</p>
+      </div>
+    </section>
+
+    <div class="quick-actions">
+      <button data-prompt="Introduce yourself, ULTRON.">IDENTITY</button>
+      <button data-prompt="Give me a system status report.">STATUS</button>
+      <button data-prompt="Tell me something interesting about artificial intelligence.">INTELLIGENCE</button>
+    </div>
+
+    <div class="composer">
+      <input id="message" type="text" placeholder="Command ULTRON..." autocomplete="off">
+      <button id="micBtn" aria-label="Voice input">🎙</button>
+      <button id="sendBtn">SEND</button>
+    </div>
+
+    <footer>ULTRON INTELLIGENCE SYSTEM · ONLINE</footer>
+  </div>
+
+  <dialog id="settings">
+    <h2>SYSTEM CONFIGURATION</h2>
+
+    <label for="provider">AI PROVIDER</label>
+    <select id="provider">
+      <option value="gemini">Google Gemini</option>
+    </select>
+
+    <label for="backend">SECURE GATEWAY URL</label>
+    <input id="backend" type="url">
+
+    <label for="language">VOICE LANGUAGE</label>
+    <select id="language">
+      <option value="hi-IN">Hindi</option>
+      <option value="en-US">English</option>
+    </select>
+
+    <p id="result"></p>
+
+    <div class="dialog-actions">
+      <button id="testConnection">TEST CONNECTION</button>
+      <button id="saveSettings">SAVE</button>
+      <button id="clearHistory">CLEAR HISTORY</button>
+      <button id="settingsClose">CLOSE</button>
+    </div>
+  </dialog>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
