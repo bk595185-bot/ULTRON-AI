@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: ultron-ai-gateway
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm run start:gateway
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: OPENAI_MODEL
+        value: gpt-4.1-mini
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash
