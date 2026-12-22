@@ -17,12 +17,13 @@ async function ask(q){
       try {
         const r=await fetch(cfg.backendUrl.replace(/\/$/,"")+"/api/chat",{
           method:"POST",headers:{"Content-Type":"application/json"},
-          body:JSON.stringify({provider:cfg.provider,model:cfg.modelName,message:q,history:history.slice(-12)})
+          body:JSON.stringify({provider:cfg.provider,model:cfg.modelName,message:q,history:history.slice(0,-1).slice(-12)})
         });
         if(!r.ok) throw Error("Cloud backend returned "+r.status);
         const d=await r.json();
         if(!d.reply) throw Error("Empty response");
         add("assistant",d.reply);
+        speak(d.reply);
         setStatus("ONLINE AI",cfg.provider.toUpperCase(),true);
         return;
       } catch(e) {
@@ -41,7 +42,7 @@ async function ask(q){
             model:cfg.modelName||"local-model",
             messages:[
               {role:"system",content:"You are ULTRON, a helpful Hindi-English personal assistant."},
-              ...history.slice(-12).map(x=>({role:x.role==="assistant"?"assistant":"user",content:x.content})),
+              ...history.slice(0,-1).slice(-12).map(x=>({role:x.role==="assistant"?"assistant":"user",content:x.content})),
               {role:"user",content:q}
             ],
             temperature:.7
@@ -52,6 +53,7 @@ async function ask(q){
         const reply=d.choices?.[0]?.message?.content;
         if(!reply) throw Error("No local response");
         add("assistant",reply);
+        speak(reply);
         setStatus("OFFLINE AI","Local model",false);
         return;
       } catch(e) {
@@ -76,6 +78,7 @@ document.querySelectorAll("[data-prompt]").forEach(b=>b.onclick=()=>ask(b.datase
 $("settingsOpen").onclick=()=>{ $("modeSelect").value=cfg.mode;$("providerSelect").value=cfg.provider;$("backendUrl").value=cfg.backendUrl;$("localUrl").value=cfg.localUrl;$("modelName").value=cfg.modelName;$("settings").showModal();};
 $("settingsClose").onclick=()=>$("settings").close();
 $("saveSettings").onclick=()=>{cfg={mode:$("modeSelect").value,provider:$("providerSelect").value,backendUrl:$("backendUrl").value.trim(),localUrl:$("localUrl").value.trim(),modelName:$("modelName").value.trim()};save();$("settings").close();setStatus(cfg.mode==="cloud"?"ONLINE SELECTED":cfg.mode==="local"?"OFFLINE SELECTED":"AUTO MODE",cfg.provider.toUpperCase(),false);};
+$("testConnection").onclick=async()=>{const url=$("backendUrl").value.trim().replace(/\/$/,"");const provider=$("providerSelect").value;const out=$("connectionResult");if(!url){out.textContent="Pehle deployed HTTPS backend URL enter karo.";return;}out.textContent="Testing secure AI gateway...";$("testConnection").disabled=true;try{const r=await fetch(url+"/api/test",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({provider,model:$("modelName").value.trim()})});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||"Connection test failed");out.textContent="✓ "+d.reply; }catch(e){out.textContent="Connection failed: "+e.message;}finally{$("testConnection").disabled=false;}};
 $("clearHistory").onclick=()=>{history=[];save();chat.innerHTML='<div class="welcome"><div class="orb"><span>U</span></div><h2>History cleared.</h2><p>ULTRON is ready.</p></div>';};
 if(history.length){chat.querySelector(".welcome")?.remove();history.forEach(x=>add(x.role,x.content,false));}
 setStatus(cfg.mode==="cloud"?"ONLINE SELECTED":cfg.mode==="local"?"OFFLINE SELECTED":"AUTO MODE",cfg.provider.toUpperCase(),false);

@@ -19,6 +19,6 @@
 <label>Local model endpoint (OpenAI-compatible)</label><input id="localUrl" placeholder="http://127.0.0.1:8080/v1">
 <label>Model name</label><input id="modelName" placeholder="e.g. local-model / gpt-4.1-mini">
 <div class="hint">API keys must be stored on your secure backend, never inside this Android app. For offline AI, install a compatible local inference runtime and model separately, then enter its endpoint here.</div>
-<button id="saveSettings" class="primary">Save settings</button><button id="clearHistory" class="danger">Clear chat history</button></dialog>
+<button id="saveSettings" class="primary">Save settings</button><button id="testConnection" class="secondary">Test AI connection</button><p id="connectionResult" class="hint" aria-live="polite"></p><button id="clearHistory" class="danger">Clear chat history</button></dialog>
 <script type="module" src="./main.js"></script>
 </body></html>
