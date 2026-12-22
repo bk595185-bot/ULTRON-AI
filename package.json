@@ -1,27 +1,20 @@
 {
-  "name": "ultron-hybrid-assistant",
-  "version": "1.1.0",
+  "name": "ultron-ai",
+  "version": "2.0.0",
   "private": true,
-  "description": "ULTRON hybrid Android AI assistant",
+  "type": "module",
   "scripts": {
-    "start": "vite --host 0.0.0.0",
+    "dev": "vite",
     "build": "vite build",
-    "server": "node server/index.js",
-    "cap:add": "npx cap add android",
-    "cap:sync": "npx cap sync android",
-    "start:gateway": "node server/index.js"
+    "preview": "vite preview"
   },
   "dependencies": {
-    "@capacitor/android": "^6.2.1",
-    "@capacitor/core": "^6.2.1",
-    "express": "^4.21.2",
-    "helmet": "^8.0.0",
-    "cors": "^2.8.5",
-    "dotenv": "^16.4.7",
-    "express-rate-limit": "^7.5.0"
+    "@capacitor/android": "6.2.1",
+    "@capacitor/core": "6.2.1",
+    "@capacitor-community/speech-recognition": "6.0.0"
   },
   "devDependencies": {
-    "@capacitor/cli": "^6.2.1",
-    "vite": "^5.4.14"
+    "@capacitor/cli": "6.2.1",
+    "vite": "^5.4.0"
   }
 }
