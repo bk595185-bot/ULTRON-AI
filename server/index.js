@@ -34,7 +34,7 @@ async function requestJson(url, options = {}) {
   return data;
 }
 
-// Gemini text
+// GEMINI TEXT
 async function generateGemini(message, history = []) {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error("Gemini API key is not configured.");
@@ -48,7 +48,7 @@ async function generateGemini(message, history = []) {
   ];
 
   const data = await requestJson(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${key}`,
+    `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${key}`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -66,7 +66,7 @@ async function generateGemini(message, history = []) {
     .join("") || "Response unavailable.";
 }
 
-// OpenAI text
+// OPENAI
 async function generateOpenAI(message, history = []) {
   const key = process.env.OPENAI_API_KEY;
   if (!key) throw new Error("OpenAI API key is not configured.");
@@ -98,7 +98,7 @@ async function generateOpenAI(message, history = []) {
   return data.output_text || "Response unavailable.";
 }
 
-// Claude text
+// CLAUDE
 async function generateClaude(message, history = []) {
   const key = process.env.ANTHROPIC_API_KEY;
   if (!key) throw new Error("Claude API key is not configured.");
@@ -133,7 +133,7 @@ async function generateClaude(message, history = []) {
     "Response unavailable.";
 }
 
-// Text chat endpoint
+// CHAT
 app.post("/api/chat", async (req, res) => {
   try {
     const { provider = "gemini", message, history = [] } = req.body;
@@ -159,7 +159,7 @@ app.post("/api/chat", async (req, res) => {
   }
 });
 
-// Gemini Live temporary token
+// GEMINI LIVE TOKEN
 app.post("/api/live-token", async (req, res) => {
   try {
     const key = process.env.GEMINI_API_KEY;
@@ -171,6 +171,7 @@ app.post("/api/live-token", async (req, res) => {
     }
 
     const now = new Date();
+
     const expireTime = new Date(
       now.getTime() + 30 * 60 * 1000
     ).toISOString();
@@ -215,7 +216,7 @@ app.post("/api/live-token", async (req, res) => {
   }
 });
 
-// Connection test
+// CONNECTION TEST
 app.post("/api/test", async (req, res) => {
   try {
     const provider = req.body.provider || "gemini";
@@ -223,11 +224,17 @@ app.post("/api/test", async (req, res) => {
     let reply;
 
     if (provider === "openai") {
-      reply = await generateOpenAI("Say: OpenAI connection successful.");
+      reply = await generateOpenAI(
+        "Say: OpenAI connection successful."
+      );
     } else if (provider === "claude") {
-      reply = await generateClaude("Say: Claude connection successful.");
+      reply = await generateClaude(
+        "Say: Claude connection successful."
+      );
     } else {
-      reply = await generateGemini("Say: Gemini connection successful.");
+      reply = await generateGemini(
+        "Say: Gemini connection successful."
+      );
     }
 
     res.json({ ok: true, reply });
@@ -240,7 +247,7 @@ app.post("/api/test", async (req, res) => {
   }
 });
 
-// Health check
+// HEALTH CHECK
 app.get("/health", (req, res) => {
   res.json({
     status: "online",
