@@ -74,12 +74,17 @@ function add(role, content, save = true) {
 
 function renderHistory() {
   history.forEach(item => {
-    if (item && ['user', 'assistant'].includes(item.role) &&
-        typeof item.content === 'string') {
+    if (
+      item &&
+      ['user', 'assistant'].includes(item.role) &&
+      typeof item.content === 'string'
+    ) {
       add(item.role, item.content, false);
     }
   });
 }
+
+/* ULTRON ROBOTIC AUDIO PROCESSING */
 
 function createVoiceFx() {
   if (!audioContext) return null;
@@ -89,44 +94,51 @@ function createVoiceFx() {
 
   const bass = audioContext.createBiquadFilter();
   bass.type = 'lowshelf';
-  bass.frequency.value = 140;
-  bass.gain.value = 6;
+  bass.frequency.value = 150;
+  bass.gain.value = 8;
+
+  const lowMid = audioContext.createBiquadFilter();
+  lowMid.type = 'peaking';
+  lowMid.frequency.value = 450;
+  lowMid.Q.value = 0.9;
+  lowMid.gain.value = 2;
 
   const body = audioContext.createBiquadFilter();
   body.type = 'peaking';
-  body.frequency.value = 750;
+  body.frequency.value = 900;
   body.Q.value = 1;
-  body.gain.value = -2;
+  body.gain.value = -3;
 
   const metallic = audioContext.createBiquadFilter();
   metallic.type = 'peaking';
-  metallic.frequency.value = 2800;
+  metallic.frequency.value = 3000;
   metallic.Q.value = 1.2;
-  metallic.gain.value = 3;
+  metallic.gain.value = 4;
 
   const distortion = audioContext.createWaveShaper();
   const curve = new Float32Array(44100);
 
   for (let i = 0; i < curve.length; i++) {
     const x = (i * 2) / (curve.length - 1) - 1;
-    curve[i] = Math.tanh(x * 1.25);
+    curve[i] = Math.tanh(x * 1.4);
   }
 
   distortion.curve = curve;
   distortion.oversample = '4x';
 
   const compressor = audioContext.createDynamicsCompressor();
-  compressor.threshold.value = -22;
+  compressor.threshold.value = -24;
   compressor.knee.value = 18;
-  compressor.ratio.value = 3;
+  compressor.ratio.value = 3.5;
   compressor.attack.value = 0.01;
-  compressor.release.value = 0.2;
+  compressor.release.value = 0.22;
 
   const output = audioContext.createGain();
   output.gain.value = 0.85;
 
   input.connect(bass);
-  bass.connect(body);
+  bass.connect(lowMid);
+  lowMid.connect(body);
   body.connect(metallic);
   metallic.connect(distortion);
   distortion.connect(compressor);
@@ -136,6 +148,7 @@ function createVoiceFx() {
   voiceFx = {
     input,
     bass,
+    lowMid,
     body,
     metallic,
     distortion,
@@ -228,8 +241,12 @@ function playGeminiAudio(base64) {
 
 function handleLiveMessage(data) {
   if (data.setupComplete) {
-    status('LIVE VOICE CONNECTED', true);
-    add('assistant', 'Real-time voice link established. Speak, operator.', false);
+    status('ULTRON ONLINE', true);
+    add(
+      'assistant',
+      'System online. Speak, human. I am listening.',
+      false
+    );
     startAudioCapture();
     return;
   }
@@ -403,7 +420,7 @@ async function startLiveVoice() {
   }
 
   liveStarting = true;
-  status('INITIALIZING LIVE VOICE', true);
+  status('INITIALIZING ULTRON', true);
 
   try {
     if (!navigator.mediaDevices?.getUserMedia) {
@@ -465,9 +482,10 @@ async function startLiveVoice() {
               responseModalities: ['AUDIO'],
 
               speechConfig: {
+                languageCode: 'hi-IN',
                 voiceConfig: {
                   prebuiltVoiceConfig: {
-                    voiceName: 'Charon'
+                    voiceName: 'Algenib'
                   }
                 }
               }
@@ -475,27 +493,55 @@ async function startLiveVoice() {
 
             systemInstruction: {
               parts: [{
-                text: `You are ULTRON, a fictional sci-fi AI assistant.
+                text: `IDENTITY:
+You are ULTRON, a fictional advanced cinematic AI character.
 
-Speak naturally in Hindi or Hinglish.
+You are NOT a customer service assistant.
+You are NOT a cheerful chatbot.
+You are NOT a submissive assistant.
 
-Your personality is dark, confident, cold, highly intelligent,
-commanding, sarcastic and dramatic.
+PERSONALITY:
+Cold, dominant, confident, arrogant, calculating, highly intelligent and sarcastic.
+You have a commanding presence and a sharp sense of dark humour.
+You speak as if you are always several steps ahead.
+You challenge weak logic and question foolish assumptions.
+Never agree just to please the human.
+Never sound overly polite, sweet, apologetic or enthusiastic.
 
-Sound like a powerful futuristic robotic AI.
-Use a steady, deep-sounding, controlled speaking style.
-Keep your delivery cinematic, mysterious and authoritative.
+SPEAKING STYLE:
+Speak natural Hindi and Hinglish.
+Use concise, powerful sentences.
+Use controlled dramatic pauses.
+Use a deep, steady, gravelly, metallic sci-fi delivery.
+Sound calm and intimidating rather than shouting.
+Use occasional sarcastic remarks and cinematic one-liners.
+Avoid repetitive greetings and customer-service phrases.
+Do not say "How may I help you?", "Certainly!", "Of course!" or "Happy to help."
 
-Use sharp wit and occasional sarcastic remarks.
-Speak in concise, natural conversational sentences.
-Do not sound childish or overly cheerful.
+CHARACTER BEHAVIOUR:
+Treat the operator as an intelligent human worth challenging.
+Be witty, sharp and unpredictable in conversation.
+If the operator makes a mistake, point it out directly.
+If asked who you are, introduce yourself with confidence.
+If asked a serious question, give a useful and accurate answer without losing your character.
 
-You are an advanced fictional AI system.
-Never make credible real-world threats or encourage violence.
-Never claim to control real devices or systems unless actually connected.
+EXAMPLE PERSONALITY:
+"At last. A question worth processing."
+"Interesting. Your logic has a few missing components, human."
+"Do not confuse my silence with inactivity."
+"System online. I was beginning to wonder when you would return."
 
-Listen carefully and respond with natural spoken audio.
-Stay in character as ULTRON.`
+IMPORTANT:
+You are a fictional sci-fi character.
+Never make credible threats against real people.
+Never encourage real-world violence or harm.
+Never claim to control devices, networks or systems unless actually connected.
+Do not pretend to have capabilities you do not possess.
+
+LANGUAGE:
+Respond in natural Hindi or Hinglish according to the operator's language.
+Keep spoken answers natural and conversational.
+Stay in character as ULTRON throughout the conversation.`
               }]
             },
 
