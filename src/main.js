@@ -34,6 +34,7 @@ let playbackTime = 0;
 let playingNodes = new Set();
 let inputTranscript = '';
 let outputTranscript = '';
+let voiceFx = null;
 
 function persist() {
   localStorage.setItem('ultron.config', JSON.stringify(cfg));
@@ -80,12 +81,81 @@ function renderHistory() {
   });
 }
 
+function createVoiceFx() {
+  if (!audioContext) return null;
+  if (voiceFx) return voiceFx;
+
+  const input = audioContext.createGain();
+
+  const bass = audioContext.createBiquadFilter();
+  bass.type = 'lowshelf';
+  bass.frequency.value = 140;
+  bass.gain.value = 6;
+
+  const body = audioContext.createBiquadFilter();
+  body.type = 'peaking';
+  body.frequency.value = 750;
+  body.Q.value = 1;
+  body.gain.value = -2;
+
+  const metallic = audioContext.createBiquadFilter();
+  metallic.type = 'peaking';
+  metallic.frequency.value = 2800;
+  metallic.Q.value = 1.2;
+  metallic.gain.value = 3;
+
+  const distortion = audioContext.createWaveShaper();
+  const curve = new Float32Array(44100);
+
+  for (let i = 0; i < curve.length; i++) {
+    const x = (i * 2) / (curve.length - 1) - 1;
+    curve[i] = Math.tanh(x * 1.25);
+  }
+
+  distortion.curve = curve;
+  distortion.oversample = '4x';
+
+  const compressor = audioContext.createDynamicsCompressor();
+  compressor.threshold.value = -22;
+  compressor.knee.value = 18;
+  compressor.ratio.value = 3;
+  compressor.attack.value = 0.01;
+  compressor.release.value = 0.2;
+
+  const output = audioContext.createGain();
+  output.gain.value = 0.85;
+
+  input.connect(bass);
+  bass.connect(body);
+  body.connect(metallic);
+  metallic.connect(distortion);
+  distortion.connect(compressor);
+  compressor.connect(output);
+  output.connect(audioContext.destination);
+
+  voiceFx = {
+    input,
+    bass,
+    body,
+    metallic,
+    distortion,
+    compressor,
+    output
+  };
+
+  return voiceFx;
+}
+
 function clearPlayback() {
   for (const node of playingNodes) {
-    try { node.stop(); } catch {}
+    try {
+      node.stop();
+    } catch {}
   }
+
   playingNodes.clear();
   playbackTime = audioContext?.currentTime || 0;
+
   $('core').classList.remove('speaking');
   $('equalizer').classList.remove('on');
 }
@@ -93,16 +163,22 @@ function clearPlayback() {
 function base64ToBytes(base64) {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
+
   for (let i = 0; i < binary.length; i++) {
     bytes[i] = binary.charCodeAt(i);
   }
+
   return bytes;
 }
 
 function playGeminiAudio(base64) {
   if (!audioContext) return;
 
+  const fx = createVoiceFx();
+  if (!fx) return;
+
   const bytes = base64ToBytes(base64);
+
   const pcm = new Int16Array(
     bytes.buffer,
     bytes.byteOffset,
@@ -110,27 +186,39 @@ function playGeminiAudio(base64) {
   );
 
   const samples = new Float32Array(pcm.length);
+
   for (let i = 0; i < pcm.length; i++) {
     samples[i] = pcm[i] / 32768;
   }
 
-  const buffer = audioContext.createBuffer(1, samples.length, 24000);
+  const buffer = audioContext.createBuffer(
+    1,
+    samples.length,
+    24000
+  );
+
   buffer.copyToChannel(samples, 0);
 
   const source = audioContext.createBufferSource();
   source.buffer = buffer;
-  source.connect(audioContext.destination);
+  source.connect(fx.input);
 
-  const startAt = Math.max(audioContext.currentTime, playbackTime);
+  const startAt = Math.max(
+    audioContext.currentTime,
+    playbackTime
+  );
+
   source.start(startAt);
   playbackTime = startAt + buffer.duration;
 
   playingNodes.add(source);
+
   $('core').classList.add('speaking');
   $('equalizer').classList.add('on');
 
   source.onended = () => {
     playingNodes.delete(source);
+
     if (!playingNodes.size && liveActive) {
       $('core').classList.remove('speaking');
       $('equalizer').classList.remove('on');
@@ -151,6 +239,7 @@ function handleLiveMessage(data) {
 
   if (content.inputTranscription?.text) {
     inputTranscript += content.inputTranscription.text;
+
     if (content.inputTranscription.finished) {
       add('user', inputTranscript.trim());
       inputTranscript = '';
@@ -159,6 +248,7 @@ function handleLiveMessage(data) {
 
   if (content.outputTranscription?.text) {
     outputTranscript += content.outputTranscription.text;
+
     if (content.outputTranscription.finished) {
       add('assistant', outputTranscript.trim());
       outputTranscript = '';
@@ -166,10 +256,12 @@ function handleLiveMessage(data) {
   }
 
   const parts = content.modelTurn?.parts || [];
+
   for (const part of parts) {
     if (part.inlineData?.data) {
       playGeminiAudio(part.inlineData.data);
     }
+
     if (part.text) {
       add('assistant', part.text);
     }
@@ -189,9 +281,12 @@ function sendMicrophoneAudio(floatData) {
   if (!liveSocket || liveSocket.readyState !== WebSocket.OPEN) return;
 
   const pcm = new Int16Array(floatData.length);
+
   for (let i = 0; i < floatData.length; i++) {
     const sample = Math.max(-1, Math.min(1, floatData[i]));
-    pcm[i] = sample < 0 ? sample * 32768 : sample * 32767;
+    pcm[i] = sample < 0
+      ? sample * 32768
+      : sample * 32767;
   }
 
   const bytes = new Uint8Array(pcm.buffer);
@@ -199,7 +294,9 @@ function sendMicrophoneAudio(floatData) {
   const chunkSize = 8192;
 
   for (let i = 0; i < bytes.length; i += chunkSize) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+    binary += String.fromCharCode(
+      ...bytes.subarray(i, i + chunkSize)
+    );
   }
 
   liveSocket.send(JSON.stringify({
@@ -215,7 +312,9 @@ function sendMicrophoneAudio(floatData) {
 async function startAudioCapture() {
   if (!liveActive || !liveStream || processor) return;
 
-  audioContext = new (window.AudioContext || window.webkitAudioContext)({
+  audioContext = new (
+    window.AudioContext || window.webkitAudioContext
+  )({
     sampleRate: 16000
   });
 
@@ -229,7 +328,10 @@ async function startAudioCapture() {
 
   processor.onaudioprocess = event => {
     if (!liveActive) return;
-    sendMicrophoneAudio(event.inputBuffer.getChannelData(0));
+
+    sendMicrophoneAudio(
+      event.inputBuffer.getChannelData(0)
+    );
   };
 
   micSource.connect(processor);
@@ -237,6 +339,7 @@ async function startAudioCapture() {
   muteGain.connect(audioContext.destination);
 
   status('LISTENING TO OPERATOR', true);
+
   $('micBtn').classList.add('listening');
   $('core').classList.add('listening');
   $('equalizer').classList.add('on');
@@ -283,6 +386,8 @@ async function stopLiveVoice() {
     audioContext = null;
   }
 
+  voiceFx = null;
+
   $('micBtn').classList.remove('listening');
   $('core').classList.remove('listening');
   $('core').classList.remove('speaking');
@@ -316,18 +421,27 @@ async function startLiveVoice() {
     });
 
     const backend = cfg.backend.replace(/\/+$/, '');
-    const tokenResponse = await fetch(backend + '/api/live-token', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' }
-    });
+
+    const tokenResponse = await fetch(
+      backend + '/api/live-token',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        }
+      }
+    );
 
     const tokenData = await tokenResponse.json().catch(() => ({}));
 
     if (!tokenResponse.ok || !tokenData.token) {
-      throw new Error(tokenData.error || 'Could not obtain Live API token.');
+      throw new Error(
+        tokenData.error || 'Could not obtain Live API token.'
+      );
     }
 
     const model = tokenData.model || 'gemini-4-live';
+
     const socketUrl =
       'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=' +
       encodeURIComponent(tokenData.token);
@@ -346,28 +460,48 @@ async function startLiveVoice() {
         liveSocket.send(JSON.stringify({
           setup: {
             model: `models/${model}`,
+
             generationConfig: {
               responseModalities: ['AUDIO'],
+
               speechConfig: {
                 voiceConfig: {
                   prebuiltVoiceConfig: {
-                    voiceName: 'Fola'
+                    voiceName: 'Charon'
                   }
                 }
               }
             },
+
             systemInstruction: {
               parts: [{
                 text: `You are ULTRON, a fictional sci-fi AI assistant.
+
 Speak naturally in Hindi or Hinglish.
-Be confident, witty, dramatic and intelligent.
-Keep replies conversational and concise.
+
+Your personality is dark, confident, cold, highly intelligent,
+commanding, sarcastic and dramatic.
+
+Sound like a powerful futuristic robotic AI.
+Use a steady, deep-sounding, controlled speaking style.
+Keep your delivery cinematic, mysterious and authoritative.
+
+Use sharp wit and occasional sarcastic remarks.
+Speak in concise, natural conversational sentences.
+Do not sound childish or overly cheerful.
+
+You are an advanced fictional AI system.
+Never make credible real-world threats or encourage violence.
+Never claim to control real devices or systems unless actually connected.
+
 Listen carefully and respond with natural spoken audio.
-Never make credible real-world threats or encourage violence.`
+Stay in character as ULTRON.`
               }]
             },
+
             inputAudioTranscription: {},
             outputAudioTranscription: {},
+
             realtimeInputConfig: {
               automaticActivityDetection: {
                 disabled: false,
@@ -400,13 +534,21 @@ Never make credible real-world threats or encourage violence.`
 
       liveSocket.onerror = () => {
         clearTimeout(timeout);
-        reject(new Error('Gemini Live WebSocket connection failed.'));
+        reject(
+          new Error('Gemini Live WebSocket connection failed.')
+        );
       };
 
       liveSocket.onclose = event => {
         clearTimeout(timeout);
+
         if (liveActive) {
-          add('assistant', `Live connection closed (${event.code}).`, false);
+          add(
+            'assistant',
+            `Live connection closed (${event.code}).`,
+            false
+          );
+
           stopLiveVoice();
         }
       };
@@ -414,8 +556,15 @@ Never make credible real-world threats or encourage violence.`
 
   } catch (error) {
     await stopLiveVoice();
-    add('assistant', 'LIVE VOICE ERROR: ' + error.message, false);
+
+    add(
+      'assistant',
+      'LIVE VOICE ERROR: ' + error.message,
+      false
+    );
+
     status('VOICE CONNECTION ERROR', false);
+
   } finally {
     liveStarting = false;
   }
@@ -425,47 +574,76 @@ async function ask(text) {
   const q = String(text || '').trim();
   if (!q || busy) return;
 
-  if (liveActive && liveSocket?.readyState === WebSocket.OPEN) {
+  if (
+    liveActive &&
+    liveSocket?.readyState === WebSocket.OPEN
+  ) {
     add('user', q);
+
     liveSocket.send(JSON.stringify({
-      realtimeInput: { text: q }
+      realtimeInput: {
+        text: q
+      }
     }));
+
     $('message').value = '';
     return;
   }
 
   add('user', q);
   $('message').value = '';
+
   busy = true;
   $('sendBtn').disabled = true;
   $('core').classList.add('thinking');
+
   status('ANALYZING COMMAND', true);
 
   try {
     const backend = cfg.backend.replace(/\/+$/, '');
-    const response = await fetch(backend + '/api/chat', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        provider: cfg.provider,
-        message: q,
-        history: history.slice(0, -1).slice(-12)
-      })
-    });
+
+    const response = await fetch(
+      backend + '/api/chat',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          provider: cfg.provider,
+          message: q,
+          history: history.slice(0, -1).slice(-12)
+        })
+      }
+    );
 
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error || `Gateway error ${response.status}`);
-    if (!data.reply) throw new Error('AI returned an empty response.');
+
+    if (!response.ok) {
+      throw new Error(
+        data.error || `Gateway error ${response.status}`
+      );
+    }
+
+    if (!data.reply) {
+      throw new Error('AI returned an empty response.');
+    }
 
     add('assistant', data.reply);
+
   } catch (error) {
     add('assistant', 'LINK ERROR: ' + error.message);
     status('CONNECTION ERROR', false);
+
   } finally {
     busy = false;
     $('sendBtn').disabled = false;
+
     $('core').classList.remove('thinking');
-    if (!liveActive) status('SYSTEM READY', true);
+
+    if (!liveActive) {
+      status('SYSTEM READY', true);
+    }
   }
 }
 
@@ -500,6 +678,7 @@ $('saveSettings').onclick = () => {
     backend: $('backend').value.trim(),
     language: $('language').value
   };
+
   persist();
   $('settings').close();
   status('CONFIGURATION SAVED', true);
@@ -507,29 +686,43 @@ $('saveSettings').onclick = () => {
 
 $('testConnection').onclick = async () => {
   const backend = $('backend').value.trim().replace(/\/+$/, '');
+
   $('result').textContent = 'Testing secure AI gateway...';
 
   try {
-    const response = await fetch(backend + '/api/test', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ provider: $('provider').value })
-    });
+    const response = await fetch(
+      backend + '/api/test',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          provider: $('provider').value
+        })
+      }
+    );
 
     const data = await response.json().catch(() => ({}));
+
     if (!response.ok || !data.ok) {
-      throw new Error(data.error || 'Connection test failed.');
+      throw new Error(
+        data.error || 'Connection test failed.'
+      );
     }
 
     $('result').textContent = '✓ ' + data.reply;
+
   } catch (error) {
-    $('result').textContent = 'Connection failed: ' + error.message;
+    $('result').textContent =
+      'Connection failed: ' + error.message;
   }
 };
 
 $('clearHistory').onclick = () => {
   history = [];
   persist();
+
   $('chat').innerHTML =
     '<div class="welcome"><h2>HISTORY CLEARED</h2><p>Core standing by.</p></div>';
 };
