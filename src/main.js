@@ -1,5 +1,7 @@
+
 import './style.css';
 import { SpeechRecognition } from '@capacitor-community/speech-recognition';
+import { TextToSpeech } from '@capacitor-community/text-to-speech';
 import { Capacitor } from '@capacitor/core';
 
 const $ = id => document.getElementById(id);
@@ -17,6 +19,7 @@ let cfg = {
 
 let history = JSON.parse(localStorage.getItem('ultron.history') || '[]');
 let recognizing = false;
+let speaking = false;
 
 function persist() {
   localStorage.setItem('ultron.config', JSON.stringify(cfg));
@@ -58,35 +61,82 @@ function renderHistory() {
   history.forEach(m => add(m.role, m.content, false));
 }
 
-function speak(text) {
-  if (!('speechSynthesis' in window)) return;
+async function stopSpeaking() {
+  try {
+    if (Capacitor.isNativePlatform()) {
+      await TextToSpeech.stop();
+    } else if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+  } catch (e) {
+    console.warn('TTS stop:', e);
+  }
 
-  speechSynthesis.cancel();
+  speaking = false;
+  $('core').classList.remove('speaking');
+  $('equalizer').classList.remove('on');
+}
 
-  const utterance = new SpeechSynthesisUtterance(text);
-  utterance.lang = cfg.language;
-  utterance.rate = 0.88;
-  utterance.pitch = 0.62;
-  utterance.volume = 1;
+async function speak(text) {
+  if (!text || !text.trim()) return;
 
-  utterance.onstart = () => {
-    $('core').classList.add('speaking');
-    $('equalizer').classList.add('on');
-    status('VOICE OUTPUT', true);
-  };
+  await stopSpeaking();
 
-  utterance.onend = () => {
+  const cleanText = text
+    .replace(/https?:\/\/\S+/g, ' link ')
+    .replace(/[*_#`]/g, '')
+    .trim();
+
+  speaking = true;
+  $('core').classList.add('speaking');
+  $('equalizer').classList.add('on');
+  status('ULTRON VOICE ACTIVE', true);
+
+  try {
+    if (Capacitor.isNativePlatform()) {
+      await TextToSpeech.speak({
+        text: cleanText,
+        lang: cfg.language || 'hi-IN',
+        rate: 0.84,
+        pitch: 0.72,
+        volume: 1.0
+      });
+    } else {
+      if (!('speechSynthesis' in window)) {
+        throw new Error('Speech output is not supported.');
+      }
+
+      await new Promise((resolve, reject) => {
+        const utterance = new SpeechSynthesisUtterance(cleanText);
+        utterance.lang = cfg.language || 'hi-IN';
+        utterance.rate = 0.84;
+        utterance.pitch = 0.72;
+        utterance.volume = 1;
+
+        utterance.onend = resolve;
+        utterance.onerror = event => reject(
+          new Error(event.error || 'Browser speech failed')
+        );
+
+        window.speechSynthesis.speak(utterance);
+      });
+    }
+  } catch (error) {
+    console.error('ULTRON TTS error:', error);
+    add('assistant', 'VOICE OUTPUT ERROR: ' + error.message, false);
+  } finally {
+    speaking = false;
     $('core').classList.remove('speaking');
     $('equalizer').classList.remove('on');
     status('SYSTEM READY', true);
-  };
-
-  speechSynthesis.speak(utterance);
+  }
 }
 
 async function ask(text) {
   const q = text.trim();
   if (!q) return;
+
+  await stopSpeaking();
 
   add('user', q);
   $('message').value = '';
@@ -124,7 +174,8 @@ async function ask(text) {
 
     add('assistant', data.reply);
     $('core').classList.remove('thinking');
-    speak(data.reply);
+
+    await speak(data.reply);
 
   } catch (error) {
     $('core').classList.remove('thinking');
@@ -172,16 +223,13 @@ $('saveSettings').onclick = () => {
 
 $('testConnection').onclick = async () => {
   const backend = $('backend').value.trim().replace(/\/+$/, '');
-
   $('result').textContent = 'Testing secure AI gateway...';
 
   try {
     const r = await fetch(backend + '/api/test', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        provider: $('provider').value
-      })
+      body: JSON.stringify({ provider: $('provider').value })
     });
 
     const d = await r.json();
@@ -219,7 +267,7 @@ async function startMic() {
       const permission = await SpeechRecognition.requestPermissions();
 
       if (permission.speechRecognition !== 'granted') {
-        throw new Error('Microphone/speech permission not granted.');
+        throw new Error('Speech permission not granted.');
       }
 
       recognizing = true;
@@ -235,15 +283,10 @@ async function startMic() {
         popup: false
       });
 
-      recognizing = false;
-      $('micBtn').classList.remove('listening');
-      $('core').classList.remove('listening');
-      $('equalizer').classList.remove('on');
-
       const phrase = result.matches?.[0];
 
       if (phrase) {
-        ask(phrase);
+        await ask(phrase);
       } else {
         status('NO SPEECH DETECTED', false);
       }
@@ -270,13 +313,14 @@ async function startMic() {
     }
 
   } catch (e) {
+    add('assistant', 'VOICE INPUT: ' + e.message);
+    status('VOICE INPUT UNAVAILABLE', false);
+
+  } finally {
     recognizing = false;
     $('micBtn').classList.remove('listening');
     $('core').classList.remove('listening');
     $('equalizer').classList.remove('on');
-
-    add('assistant', 'VOICE INPUT: ' + e.message);
-    status('VOICE INPUT UNAVAILABLE', false);
   }
 }
 
