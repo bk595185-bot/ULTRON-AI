@@ -803,10 +803,6 @@ $('saveSettings').onclick = () => {
 $('testConnection').onclick = async () => {
   const backend = $('backend').value.trim().replace(/\/+$/, '');
 
-  
-$('testConnection').onclick = async () => {
-  const backend = $('backend').value.trim().replace(/\/+$/, '');
-
   $('result').textContent = 'Testing secure AI gateway...';
 
   try {
