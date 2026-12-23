@@ -223,9 +223,17 @@ async function streamGemini(message, history, memory, send) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        systemInstruction: {
-          parts: [{ text: promptWithMemory(memory) }]
-        },
+        
+systemInstruction: {
+  parts: [{
+    text: promptWithMemory(memory) +
+      "\n\nCURRENT DATE AND TIME (Asia/Kolkata): " +
+      currentDate +
+      "\nAlways use this date for current-date questions. " +
+      "Never present old news as today's news."
+  }]
+},
+
         contents
       })
     }
