@@ -184,6 +184,13 @@ async function tavilySearch(query) {
 async function streamGemini(message, history, memory, send) {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error("Gemini API key is not configured.");
+  
+  const currentDate = new Date().toLocaleString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    dateStyle: "full",
+    timeStyle: "short"
+  });
+  
 
   const contents = historyFor(message, history).map(item => ({
     role: item.role === "assistant" ? "model" : "user",
