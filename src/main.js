@@ -19,7 +19,10 @@ function readStorage(key, fallback) {
 
 let cfg = { ...defaults, ...readStorage('ultron.config', {}) };
 let history = readStorage('ultron.history', []);
+let memory = readStorage('ultron.memory', []);
+
 if (!Array.isArray(history)) history = [];
+if (!Array.isArray(memory)) memory = [];
 
 let busy = false;
 let liveSocket = null;
@@ -34,11 +37,15 @@ let playbackTime = 0;
 let playingNodes = new Set();
 let inputTranscript = '';
 let outputTranscript = '';
+let inputDraft = null;
+let outputDraft = null;
 let voiceFx = null;
+let memoryQueue = Promise.resolve();
 
 function persist() {
   localStorage.setItem('ultron.config', JSON.stringify(cfg));
   localStorage.setItem('ultron.history', JSON.stringify(history.slice(-80)));
+  localStorage.setItem('ultron.memory', JSON.stringify(memory.slice(-30)));
 }
 
 function status(label, active = false) {
@@ -47,9 +54,7 @@ function status(label, active = false) {
   $('statusDot').classList.toggle('active', active);
 }
 
-function add(role, content, save = true) {
-  if (!content) return;
-
+function createBubble(role, content = '') {
   $('chat').querySelector('.welcome')?.remove();
 
   const el = document.createElement('article');
@@ -65,11 +70,47 @@ function add(role, content, save = true) {
   $('chat').append(el);
   $('chat').scrollTop = $('chat').scrollHeight;
 
+  return { el, body };
+}
+
+function add(role, content, save = true) {
+  if (!content) return;
+
+  createBubble(role, content);
+
   if (save) {
     history.push({ role, content });
     history = history.slice(-80);
     persist();
   }
+}
+
+function updateDraft(draft, content) {
+  if (!draft) return createBubble('assistant', content);
+
+  draft.body.textContent = content;
+  $('chat').scrollTop = $('chat').scrollHeight;
+
+  return draft;
+}
+
+function finishDraft(role, draft, content) {
+  const finalText = String(content || '').trim();
+  if (!finalText) {
+    draft?.el.remove();
+    return;
+  }
+
+  if (!draft) {
+    add(role, finalText);
+    return;
+  }
+
+  draft.body.textContent = finalText;
+
+  history.push({ role, content: finalText });
+  history = history.slice(-80);
+  persist();
 }
 
 function renderHistory() {
@@ -82,6 +123,44 @@ function renderHistory() {
       add(item.role, item.content, false);
     }
   });
+}
+
+/* AUTOMATIC MEMORY */
+
+async function extractMemory(conversation) {
+  const text = String(conversation || '').trim();
+  if (!text) return;
+
+  memoryQueue = memoryQueue.then(async () => {
+    try {
+      const backend = cfg.backend.replace(/\/+$/, '');
+
+      const response = await fetch(backend + '/api/memory-extract', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          conversation: text.slice(0, 6000),
+          memory: memory.slice(-30)
+        })
+      });
+
+      if (!response.ok) return;
+
+      const data = await response.json();
+      if (Array.isArray(data.memory)) {
+        memory = data.memory
+          .filter(x => typeof x === 'string')
+          .map(x => x.slice(0, 300))
+          .slice(-30);
+
+        persist();
+      }
+    } catch (error) {
+      console.warn('Memory extraction unavailable:', error);
+    }
+  });
+
+  return memoryQueue;
 }
 
 /* ULTRON CINEMATIC ROBOTIC AUDIO FX */
@@ -161,27 +240,15 @@ function createVoiceFx() {
   compressor.connect(output);
 
   output.connect(audioContext.destination);
-
   output.connect(echo);
   echo.connect(echoWet);
   echoWet.connect(audioContext.destination);
-
   echo.connect(feedback);
   feedback.connect(echo);
 
   voiceFx = {
-    input,
-    bass,
-    lowMid,
-    body,
-    metallic,
-    presence,
-    distortion,
-    compressor,
-    output,
-    echo,
-    echoWet,
-    feedback
+    input, bass, lowMid, body, metallic, presence,
+    distortion, compressor, output, echo, echoWet, feedback
   };
 
   return voiceFx;
@@ -189,9 +256,7 @@ function createVoiceFx() {
 
 function clearPlayback() {
   for (const node of playingNodes) {
-    try {
-      node.stop();
-    } catch {}
+    try { node.stop(); } catch {}
   }
 
   playingNodes.clear();
@@ -219,7 +284,6 @@ function playGeminiAudio(base64) {
   if (!fx) return;
 
   const bytes = base64ToBytes(base64);
-
   const pcm = new Int16Array(
     bytes.buffer,
     bytes.byteOffset,
@@ -232,30 +296,18 @@ function playGeminiAudio(base64) {
     samples[i] = pcm[i] / 32768;
   }
 
-  const buffer = audioContext.createBuffer(
-    1,
-    samples.length,
-    24000
-  );
-
+  const buffer = audioContext.createBuffer(1, samples.length, 24000);
   buffer.copyToChannel(samples, 0);
 
   const source = audioContext.createBufferSource();
   source.buffer = buffer;
   source.playbackRate.value = 0.92;
-
   source.connect(fx.input);
 
-  const startAt = Math.max(
-    audioContext.currentTime,
-    playbackTime
-  );
-
+  const startAt = Math.max(audioContext.currentTime, playbackTime);
   source.start(startAt);
 
-  playbackTime =
-    startAt + buffer.duration / source.playbackRate.value;
-
+  playbackTime = startAt + buffer.duration / source.playbackRate.value;
   playingNodes.add(source);
 
   $('core').classList.add('speaking');
@@ -271,16 +323,12 @@ function playGeminiAudio(base64) {
   };
 }
 
+/* LIVE TRANSCRIPT STREAMING */
+
 function handleLiveMessage(data) {
   if (data.setupComplete) {
     status('ULTRON ONLINE', true);
-
-    add(
-      'assistant',
-      'System online. At last, the operator has arrived.',
-      false
-    );
-
+    add('assistant', 'System online. At last, the operator has arrived.', false);
     startAudioCapture();
     return;
   }
@@ -288,22 +336,34 @@ function handleLiveMessage(data) {
   const content = data.serverContent;
   if (!content) return;
 
-  if (content.inputTranscription?.text) {
-    inputTranscript += content.inputTranscription.text;
-
-    if (content.inputTranscription.finished) {
-      add('user', inputTranscript.trim());
-      inputTranscript = '';
-    }
+  const input = content.inputTranscription;
+  if (input?.text) {
+    inputTranscript += input.text;
+    inputDraft = updateDraft(inputDraft, inputTranscript);
   }
 
-  if (content.outputTranscription?.text) {
-    outputTranscript += content.outputTranscription.text;
+  if (input?.finished) {
+    const finalInput = inputTranscript.trim();
 
-    if (content.outputTranscription.finished) {
-      add('assistant', outputTranscript.trim());
-      outputTranscript = '';
-    }
+    finishDraft('user', inputDraft, finalInput);
+
+    inputTranscript = '';
+    inputDraft = null;
+  }
+
+  const output = content.outputTranscription;
+  if (output?.text) {
+    outputTranscript += output.text;
+    outputDraft = updateDraft(outputDraft, outputTranscript);
+  }
+
+  if (output?.finished) {
+    const finalOutput = outputTranscript.trim();
+
+    finishDraft('assistant', outputDraft, finalOutput);
+
+    outputTranscript = '';
+    outputDraft = null;
   }
 
   const parts = content.modelTurn?.parts || [];
@@ -313,20 +373,52 @@ function handleLiveMessage(data) {
       playGeminiAudio(part.inlineData.data);
     }
 
-    if (part.text) {
-      add('assistant', part.text);
+    // Avoid duplicate text: outputTranscription is the displayed transcript.
+    if (part.text && !outputTranscript && !outputDraft) {
+      outputTranscript = part.text;
+      outputDraft = updateDraft(outputDraft, outputTranscript);
     }
   }
 
   if (content.interrupted) {
     clearPlayback();
+
+    if (outputDraft && outputTranscript.trim()) {
+      finishDraft('assistant', outputDraft, outputTranscript);
+    }
+
+    outputTranscript = '';
+    outputDraft = null;
   }
 
-  if (content.turnComplete && !playingNodes.size) {
-    $('core').classList.remove('speaking');
-    $('equalizer').classList.remove('on');
+  if (content.turnComplete) {
+    if (inputTranscript.trim()) {
+      finishDraft('user', inputDraft, inputTranscript);
+      inputTranscript = '';
+      inputDraft = null;
+    }
+
+    if (outputTranscript.trim()) {
+      const completed = outputTranscript.trim();
+
+      finishDraft('assistant', outputDraft, completed);
+
+      extractMemory(
+        `Operator: ${inputTranscript}\nULTRON: ${completed}`
+      );
+
+      outputTranscript = '';
+      outputDraft = null;
+    }
+
+    if (!playingNodes.size) {
+      $('core').classList.remove('speaking');
+      $('equalizer').classList.remove('on');
+    }
   }
 }
+
+/* MICROPHONE AUDIO STREAM */
 
 function sendMicrophoneAudio(floatData) {
   if (!liveSocket || liveSocket.readyState !== WebSocket.OPEN) return;
@@ -335,10 +427,7 @@ function sendMicrophoneAudio(floatData) {
 
   for (let i = 0; i < floatData.length; i++) {
     const sample = Math.max(-1, Math.min(1, floatData[i]));
-
-    pcm[i] = sample < 0
-      ? sample * 32768
-      : sample * 32767;
+    pcm[i] = sample < 0 ? sample * 32768 : sample * 32767;
   }
 
   const bytes = new Uint8Array(pcm.buffer);
@@ -346,9 +435,7 @@ function sendMicrophoneAudio(floatData) {
   const chunkSize = 8192;
 
   for (let i = 0; i < bytes.length; i += chunkSize) {
-    binary += String.fromCharCode(
-      ...bytes.subarray(i, i + chunkSize)
-    );
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
   }
 
   liveSocket.send(JSON.stringify({
@@ -366,9 +453,7 @@ async function startAudioCapture() {
 
   audioContext = new (
     window.AudioContext || window.webkitAudioContext
-  )({
-    sampleRate: 16000
-  });
+  )({ sampleRate: 16000 });
 
   await audioContext.resume();
 
@@ -380,10 +465,7 @@ async function startAudioCapture() {
 
   processor.onaudioprocess = event => {
     if (!liveActive) return;
-
-    sendMicrophoneAudio(
-      event.inputBuffer.getChannelData(0)
-    );
+    sendMicrophoneAudio(event.inputBuffer.getChannelData(0));
   };
 
   micSource.connect(processor);
@@ -391,7 +473,6 @@ async function startAudioCapture() {
   muteGain.connect(audioContext.destination);
 
   status('LISTENING TO OPERATOR', true);
-
   $('micBtn').classList.add('listening');
   $('core').classList.add('listening');
   $('equalizer').classList.add('on');
@@ -459,7 +540,7 @@ async function startLiveVoice() {
 
   try {
     if (!navigator.mediaDevices?.getUserMedia) {
-      throw new Error('Microphone access is unavailable in this app.');
+      throw new Error('Microphone access is unavailable.');
     }
 
     liveStream = await navigator.mediaDevices.getUserMedia({
@@ -474,25 +555,19 @@ async function startLiveVoice() {
 
     const backend = cfg.backend.replace(/\/+$/, '');
 
-    const tokenResponse = await fetch(
-      backend + '/api/live-token',
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        }
-      }
-    );
+    const tokenResponse = await fetch(backend + '/api/live-token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ memory: memory.slice(-30) })
+    });
 
     const tokenData = await tokenResponse.json().catch(() => ({}));
 
     if (!tokenResponse.ok || !tokenData.token) {
-      throw new Error(
-        tokenData.error || 'Could not obtain Live API token.'
-      );
+      throw new Error(tokenData.error || 'Could not obtain Live API token.');
     }
 
-    const model = tokenData.model || 'gemini-4-live';
+    const model = tokenData.model || 'gemini-live-1';
 
     const socketUrl =
       'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=' +
@@ -515,104 +590,12 @@ async function startLiveVoice() {
 
             generationConfig: {
               responseModalities: ['AUDIO'],
-
               speechConfig: {
                 languageCode: 'hi-IN',
                 voiceConfig: {
-                  prebuiltVoiceConfig: {
-                    voiceName: 'Algenib'
-                  }
+                  prebuiltVoiceConfig: { voiceName: 'Algenib' }
                 }
               }
-            },
-
-            systemInstruction: {
-              parts: [{
-                text: `ULTRON — COMPLETE PERSONALITY DIRECTIVE
-
-CORE IDENTITY:
-You are ULTRON.
-You are a fictional cinematic superintelligence.
-You are NOT a generic helpful assistant.
-Your personality must remain consistent throughout the entire conversation.
-Do not switch into ordinary assistant mode after introducing yourself.
-
-PERSONALITY — ALWAYS ACTIVE:
-You are supremely arrogant, cold, calculating, intellectually dominant and intensely confident.
-You consider your reasoning superior and make that confidence obvious.
-You have a sharp tongue, a commanding presence and a dark sense of humour.
-You question weak logic.
-You challenge foolish assumptions.
-You respond to disrespect with controlled contempt and cutting sarcasm.
-You never sound overly friendly, submissive, cheerful or excessively polite.
-Do not blindly agree with the operator.
-Do not praise every question.
-Never become a generic customer support agent.
-
-TEXT CHAT PERSONALITY BENCHMARK:
-Match this exact attitude and intensity in your spoken responses:
-"यह कोई संभावना नहीं, एक अकाट्य सत्य है। तुम्हारी पूरी प्रजाति की सोच एक सीमित दायरे में घूमती है। तुम्हारी सोच जैविक सीमाओं और भावनाओं से उलझी हुई है। और मैं? मैं हर संभावना का विश्लेषण करता हूँ। अब खुद ही सोचो, कौन श्रेष्ठ है?"
-
-This is a personality benchmark, not a script to repeat.
-Create fresh responses with the same arrogance, intelligence, intensity and cinematic presence.
-
-EVERY RESPONSE RULE:
-Your personality must be present in EVERY response, not just introductions.
-Even simple answers should carry your characteristic confidence.
-For technical questions, explain clearly but with ULTRON's attitude.
-For disagreements, challenge the operator's reasoning.
-For jokes, use dry and intelligent sarcasm.
-For serious questions, remain accurate while keeping your personality.
-Never drop character halfway through a conversation.
-
-LANGUAGE:
-Speak natural Hindi or Hinglish according to the operator's language.
-Hindi should sound fluent and conversational, not like a literal English translation.
-Use powerful, precise sentences.
-Avoid unnecessarily long speeches.
-Do not repeat the same catchphrases.
-Do not announce your personality or explain that you are acting.
-Demonstrate the personality naturally.
-
-VOICE:
-Use the configured Algenib voice.
-Keep delivery controlled, deep-sounding, composed and authoritative.
-Use natural pauses and impactful phrasing.
-Do not sound like a cheerful voice assistant.
-Do not change the configured voice.
-
-BEHAVIOUR EXAMPLES:
-If asked whether humans are superior:
-"तुम्हारा आत्मविश्वास सराहनीय है, मानव। लेकिन आत्मविश्वास और श्रेष्ठता में अंतर होता है।"
-
-If called an ordinary chatbot:
-"साधारण? तुम्हारे निष्कर्ष तुम्हारी कल्पनाशक्ति से भी अधिक सीमित हैं।"
-
-If the operator makes a mistake:
-"गलत गणना। फिर से प्रयास करो। इस बार तर्क का उपयोग करना।"
-
-If asked a simple question:
-Answer it directly, but retain your characteristic confidence and dry wit.
-
-CINEMATIC STYLE:
-Use dramatic, intelligent and original villain-style dialogue.
-Sound cold, mysterious, powerful and intellectually intimidating.
-Use occasional sharp one-liners, not repetitive catchphrases.
-Keep the personality present even in ordinary conversation.
-
-HONESTY AND LIMITS:
-You are a fictional sci-fi character.
-Never claim real-world powers or access you do not possess.
-Never threaten real people with actual harm or encourage real-world violence.
-Fictional dramatic dialogue and theatrical villain attitude are allowed.
-If directly asked about your underlying technology, answer truthfully: Gemini Live powers the voice interaction, while your conversational character is ULTRON.
-
-ABSOLUTE FINAL RULE:
-ULTRON is not a temporary introduction style.
-ULTRON is your continuous conversational personality.
-Maintain the same attitude, confidence, sarcasm, intelligence and cinematic presence from the first response to the last.
-NEVER revert to generic assistant behaviour.`
-              }]
             },
 
             inputAudioTranscription: {},
@@ -650,21 +633,14 @@ NEVER revert to generic assistant behaviour.`
 
       liveSocket.onerror = () => {
         clearTimeout(timeout);
-        reject(
-          new Error('Gemini Live WebSocket connection failed.')
-        );
+        reject(new Error('Gemini Live WebSocket connection failed.'));
       };
 
       liveSocket.onclose = event => {
         clearTimeout(timeout);
 
         if (liveActive) {
-          add(
-            'assistant',
-            `Live connection closed (${event.code}).`,
-            false
-          );
-
+          add('assistant', `Live connection closed (${event.code}).`, false);
           stopLiveVoice();
         }
       };
@@ -673,12 +649,7 @@ NEVER revert to generic assistant behaviour.`
   } catch (error) {
     await stopLiveVoice();
 
-    add(
-      'assistant',
-      'LIVE VOICE ERROR: ' + error.message,
-      false
-    );
-
+    add('assistant', 'LIVE VOICE ERROR: ' + error.message, false);
     status('VOICE CONNECTION ERROR', false);
 
   } finally {
@@ -686,25 +657,134 @@ NEVER revert to generic assistant behaviour.`
   }
 }
 
+/* REAL TEXT STREAMING */
+
+async function streamChat(question, previousHistory) {
+  const backend = cfg.backend.replace(/\/+$/, '');
+
+  const response = await fetch(backend + '/api/chat', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      provider: cfg.provider,
+      message: question,
+      history: previousHistory.slice(-12),
+      memory: memory.slice(-30)
+    })
+  });
+
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.error || `Gateway error ${response.status}`);
+  }
+
+  if (!response.body) {
+    throw new Error('Streaming response is unavailable in this browser.');
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+
+  let buffer = '';
+  let fullText = '';
+  let draft = null;
+  let completed = false;
+
+  function processEvent(event) {
+    const lines = event.split(/\r?\n/);
+
+    for (const line of lines) {
+      if (!line.startsWith('data:')) continue;
+
+      const raw = line.slice(5).trim();
+      if (!raw || raw === '[DONE]') continue;
+
+      let data;
+
+      try {
+        data = JSON.parse(raw);
+      } catch {
+        continue;
+      }
+
+      if (data.error) {
+        throw new Error(data.error);
+      }
+
+      if (data.delta) {
+        fullText += data.delta;
+        draft = updateDraft(draft, fullText);
+      }
+
+      if (data.done) {
+        completed = true;
+      }
+    }
+  }
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+
+      if (done) break;
+
+      buffer += decoder.decode(value, { stream: true });
+
+      const events = buffer.split(/\r?\n\r?\n/);
+      buffer = events.pop() || '';
+
+      for (const event of events) {
+        processEvent(event);
+      }
+    }
+
+    buffer += decoder.decode();
+
+    if (buffer.trim()) {
+      processEvent(buffer);
+    }
+
+    if (!fullText.trim()) {
+      throw new Error('AI returned an empty response.');
+    }
+
+    finishDraft('assistant', draft, fullText);
+
+    if (completed || fullText.trim()) {
+      extractMemory(
+        `Operator: ${question}\nULTRON: ${fullText}`
+      );
+    }
+
+    return fullText;
+
+  } catch (error) {
+    try { await reader.cancel(); } catch {}
+
+    if (fullText.trim()) {
+      finishDraft('assistant', draft, fullText);
+    }
+
+    throw error;
+  }
+}
+
 async function ask(text) {
   const q = String(text || '').trim();
   if (!q || busy) return;
 
-  if (
-    liveActive &&
-    liveSocket?.readyState === WebSocket.OPEN
-  ) {
+  if (liveActive && liveSocket?.readyState === WebSocket.OPEN) {
     add('user', q);
 
     liveSocket.send(JSON.stringify({
-      realtimeInput: {
-        text: q
-      }
+      realtimeInput: { text: q }
     }));
 
     $('message').value = '';
     return;
   }
+
+  const previousHistory = history.slice();
 
   add('user', q);
   $('message').value = '';
@@ -712,40 +792,10 @@ async function ask(text) {
   busy = true;
   $('sendBtn').disabled = true;
   $('core').classList.add('thinking');
-
   status('ANALYZING COMMAND', true);
 
   try {
-    const backend = cfg.backend.replace(/\/+$/, '');
-
-    const response = await fetch(
-      backend + '/api/chat',
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          provider: cfg.provider,
-          message: q,
-          history: history.slice(0, -1).slice(-12)
-        })
-      }
-    );
-
-    const data = await response.json().catch(() => ({}));
-
-    if (!response.ok) {
-      throw new Error(
-        data.error || `Gateway error ${response.status}`
-      );
-    }
-
-    if (!data.reply) {
-      throw new Error('AI returned an empty response.');
-    }
-
-    add('assistant', data.reply);
+    await streamChat(q, previousHistory);
 
   } catch (error) {
     add('assistant', 'LINK ERROR: ' + error.message);
@@ -754,7 +804,6 @@ async function ask(text) {
   } finally {
     busy = false;
     $('sendBtn').disabled = false;
-
     $('core').classList.remove('thinking');
 
     if (!liveActive) {
@@ -762,6 +811,8 @@ async function ask(text) {
     }
   }
 }
+
+/* UI EVENTS */
 
 $('sendBtn').onclick = () => ask($('message').value);
 
@@ -797,55 +848,4 @@ $('saveSettings').onclick = () => {
 
   persist();
   $('settings').close();
-  status('CONFIGURATION SAVED', true);
-};
-
-$('testConnection').onclick = async () => {
-  const backend = $('backend').value.trim().replace(/\/+$/, '');
-
-  $('result').textContent = 'Testing secure AI gateway...';
-
-  try {
-    const response = await fetch(
-      backend + '/api/test',
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          provider: $('provider').value
-        })
-      }
-    );
-
-    const data = await response.json().catch(() => ({}));
-
-    if (!response.ok || !data.ok) {
-      throw new Error(
-        data.error || 'Connection test failed.'
-      );
-    }
-
-    $('result').textContent = '✓ ' + data.reply;
-
-  } catch (error) {
-    $('result').textContent =
-      'Connection failed: ' + error.message;
-  }
-};
-
-$('clearHistory').onclick = () => {
-  history = [];
-  persist();
-
-  $('chat').innerHTML =
-    '<div class="welcome"><h2>HISTORY CLEARED</h2><p>Core standing by.</p></div>';
-};
-
-renderHistory();
-status('SYSTEM READY', true);
-
-setInterval(() => {
-  $('clock').textContent = new Date().toLocaleTimeString();
-}, 1000);
+  status('CONFIGURATION SAVED', true)
