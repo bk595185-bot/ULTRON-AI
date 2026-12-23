@@ -147,6 +147,40 @@ function historyFor(message, history) {
 // TRUE STREAMING — GEMINI
 // ==========================================
 
+
+function needsWebSearch(message) {
+  return /\b(search|google|web|internet|latest|current|today|now|live|news|weather|price|stock|score|2026)\b|खोजो|इंटरनेट|ताज़ा|आज का मौसम|अभी का मौसम|ताज़ा खबर|वर्तमान कीमत|लेटेस्ट/i.test(message);
+}
+
+async function tavilySearch(query) {
+  const key = process.env.TAVILY_API_KEY;
+  if (!key) throw new Error("Tavily API key is missing.");
+
+  const response = await fetch("https://api.tavily.com/search", {
+    method: "POST",
+    headers: {
+      "Authorization": `Bearer ${key}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      query,
+      search_depth: "basic",
+      max_results: 4,
+      include_answer: false
+    })
+  });
+
+  if (!response.ok) {
+    throw new Error(`Tavily search failed: ${response.status}`);
+  }
+
+  const data = await response.json();
+
+  return (data.results || []).map((item, i) =>
+    `[${i + 1}] ${item.title}\n${item.content}\nSource: ${item.url}`
+  ).join("\n\n");
+}
+
 async function streamGemini(message, history, memory, send) {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error("Gemini API key is not configured.");
