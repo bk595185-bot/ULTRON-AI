@@ -41,6 +41,9 @@ let inputDraft = null;
 let outputDraft = null;
 let voiceFx = null;
 let memoryQueue = Promise.resolve();
+let liveTurnInput = '';
+let liveTurnOutput = '';
+let outputTranscriptionSeen = false;
 
 function persist() {
   localStorage.setItem('ultron.config', JSON.stringify(cfg));
@@ -85,8 +88,11 @@ function add(role, content, save = true) {
   }
 }
 
-function updateDraft(draft, content) {
-  if (!draft) return createBubble('assistant', content);
+function updateDraft(draft, content, role = 'assistant') {
+  if (!draft) {
+    const bubble = createBubble(role, content);
+    return bubble;
+  }
 
   draft.body.textContent = content;
   $('chat').scrollTop = $('chat').scrollHeight;
@@ -96,6 +102,7 @@ function updateDraft(draft, content) {
 
 function finishDraft(role, draft, content) {
   const finalText = String(content || '').trim();
+
   if (!finalText) {
     draft?.el.remove();
     return;
@@ -147,6 +154,7 @@ async function extractMemory(conversation) {
       if (!response.ok) return;
 
       const data = await response.json();
+
       if (Array.isArray(data.memory)) {
         memory = data.memory
           .filter(x => typeof x === 'string')
@@ -337,31 +345,30 @@ function handleLiveMessage(data) {
   if (!content) return;
 
   const input = content.inputTranscription;
+
   if (input?.text) {
     inputTranscript += input.text;
-    inputDraft = updateDraft(inputDraft, inputTranscript);
+    liveTurnInput += input.text;
+    inputDraft = updateDraft(inputDraft, inputTranscript, 'user');
   }
 
   if (input?.finished) {
-    const finalInput = inputTranscript.trim();
-
-    finishDraft('user', inputDraft, finalInput);
-
+    finishDraft('user', inputDraft, inputTranscript);
     inputTranscript = '';
     inputDraft = null;
   }
 
   const output = content.outputTranscription;
+
   if (output?.text) {
+    outputTranscriptionSeen = true;
     outputTranscript += output.text;
+    liveTurnOutput += output.text;
     outputDraft = updateDraft(outputDraft, outputTranscript);
   }
 
   if (output?.finished) {
-    const finalOutput = outputTranscript.trim();
-
-    finishDraft('assistant', outputDraft, finalOutput);
-
+    finishDraft('assistant', outputDraft, outputTranscript);
     outputTranscript = '';
     outputDraft = null;
   }
@@ -373,9 +380,9 @@ function handleLiveMessage(data) {
       playGeminiAudio(part.inlineData.data);
     }
 
-    // Avoid duplicate text: outputTranscription is the displayed transcript.
-    if (part.text && !outputTranscript && !outputDraft) {
-      outputTranscript = part.text;
+    if (part.text && !outputTranscriptionSeen) {
+      outputTranscript += part.text;
+      liveTurnOutput += part.text;
       outputDraft = updateDraft(outputDraft, outputTranscript);
     }
   }
@@ -399,17 +406,22 @@ function handleLiveMessage(data) {
     }
 
     if (outputTranscript.trim()) {
-      const completed = outputTranscript.trim();
-
-      finishDraft('assistant', outputDraft, completed);
-
-      extractMemory(
-        `Operator: ${inputTranscript}\nULTRON: ${completed}`
-      );
-
-      outputTranscript = '';
-      outputDraft = null;
+      finishDraft('assistant', outputDraft, outputTranscript);
     }
+
+    if (liveTurnInput.trim() || liveTurnOutput.trim()) {
+      extractMemory(
+        `Operator: ${liveTurnInput.trim()}\nULTRON: ${liveTurnOutput.trim()}`
+      );
+    }
+
+    inputTranscript = '';
+    outputTranscript = '';
+    inputDraft = null;
+    outputDraft = null;
+    liveTurnInput = '';
+    liveTurnOutput = '';
+    outputTranscriptionSeen = false;
 
     if (!playingNodes.size) {
       $('core').classList.remove('speaking');
@@ -688,7 +700,6 @@ async function streamChat(question, previousHistory) {
   let buffer = '';
   let fullText = '';
   let draft = null;
-  let completed = false;
 
   function processEvent(event) {
     const lines = event.split(/\r?\n/);
@@ -714,10 +725,6 @@ async function streamChat(question, previousHistory) {
       if (data.delta) {
         fullText += data.delta;
         draft = updateDraft(draft, fullText);
-      }
-
-      if (data.done) {
-        completed = true;
       }
     }
   }
@@ -750,11 +757,9 @@ async function streamChat(question, previousHistory) {
 
     finishDraft('assistant', draft, fullText);
 
-    if (completed || fullText.trim()) {
-      extractMemory(
-        `Operator: ${question}\nULTRON: ${fullText}`
-      );
-    }
+    extractMemory(
+      `Operator: ${question}\nULTRON: ${fullText}`
+    );
 
     return fullText;
 
@@ -848,4 +853,49 @@ $('saveSettings').onclick = () => {
 
   persist();
   $('settings').close();
-  status('CONFIGURATION SAVED', true)
+  status('CONFIGURATION SAVED', true);
+};
+
+$('testConnection').onclick = async () => {
+  const backend = $('backend').value.trim().replace(/\/+$/, '');
+
+  $('result').textContent = 'Testing secure AI gateway...';
+
+  try {
+    const response = await fetch(backend + '/api/test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        provider: $('provider').value
+      })
+    });
+
+    const data = await response.json().catch(() => ({}));
+
+    if (!response.ok || !data.ok) {
+      throw new Error(data.error || 'Connection test failed.');
+    }
+
+    $('result').textContent = '✓ ' + data.reply;
+
+  } catch (error) {
+    $('result').textContent = 'Connection failed: ' + error.message;
+  }
+};
+
+$('clearHistory').onclick = () => {
+  history = [];
+  memory = [];
+  persist();
+
+  $('chat').innerHTML =
+    '<div class="welcome"><h2>HISTORY CLEARED</h2><p>Core standing by.</p></div>';
+};
+
+renderHistory();
+status('SYSTEM READY', true);
+
+setInterval(() => {
+  $('clock').textContent = new Date().toLocaleTimeString();
+}, 1000);
+
