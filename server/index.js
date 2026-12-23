@@ -51,8 +51,7 @@ Never revert to generic assistant behaviour.
 `;
 
 const GEMINI_MODEL =
-  process.env.GEMINI_LIVE_MODEL || "gemini-live-1";
-
+  process.env.GEMINI_LIVE_MODEL || "gemini-3.8-live";
 function safeMemory(memory) {
   if (!Array.isArray(memory)) return [];
   return memory
@@ -286,8 +285,11 @@ app.post("/api/chat", async (req, res) => {
   res.flushHeaders?.();
 
   let closed = false;
-  req.on("close", () => { closed = true; });
-
+  res.on("close", () => {
+  if (!res.writableEnded) {
+    closed = true;
+  }
+});
   const send = delta => {
     if (!closed && !res.writableEnded) {
       res.write(`data: ${JSON.stringify({ delta })}\n\n`);
